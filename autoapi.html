@@ -1,0 +1,483 @@
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3rd Person Particle Human NPC</title>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/gui/babylon.gui.min.js"></script>
+<style>
+* {
+margin: 0;
+padding: 0;
+box-sizing: border-box;
+}
+body {
+overflow: hidden;
+height: 100vh;
+}
+#renderCanvas {
+width: 100%;
+height: 100%;
+display: block;
+outline: none;
+}
+</style>
+</head>
+<body>
+<canvas id="renderCanvas"></canvas>
+    <script>
+        const API_KEY = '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';
+        // Get the canvas element
+        const canvas = document.getElementById('renderCanvas');
+        
+        // Create the Babylon.js engine
+        const engine = new BABYLON.Engine(canvas, true);
+        
+        // Create the scene
+        const scene = new BABYLON.Scene(engine);
+        scene.clearColor = new BABYLON.Color4(0.05, 0.05, 0.1, 1.0);
+        
+        // Create a light
+        const light = new BABYLON.HemisphericLight("light", new BABYLON.Vector3(0, 1, 0), scene);
+        light.intensity = 0.7;
+        
+        const dirLight = new BABYLON.DirectionalLight("dirLight", new BABYLON.Vector3(0, -1, 1), scene);
+        dirLight.position = new BABYLON.Vector3(0, 10, 0);
+        dirLight.intensity = 0.5;
+        
+        // Create particle-based human
+        const humanContainer = new BABYLON.TransformNode("humanContainer", scene);
+        humanContainer.position.y = 1;
+        
+        // Invisible meshes for structure and emitters
+        const head = BABYLON.MeshBuilder.CreateSphere("head", {diameter: 0.6}, scene);
+        head.position.y = 2.0;
+        head.isVisible = false;
+        head.parent = humanContainer;
+        
+        const torso = BABYLON.MeshBuilder.CreateCylinder("torso", {height: 1.2, diameter: 0.7}, scene);
+        torso.position.y = 1.2;
+        torso.isVisible = false;
+        torso.parent = humanContainer;
+        
+        const leftArmUpper = BABYLON.MeshBuilder.CreateCylinder("leftArmUpper", {height: 0.6, diameter: 0.25}, scene);
+        leftArmUpper.position.set(-0.4, 1.5, 0);
+        leftArmUpper.isVisible = false;
+        leftArmUpper.parent = humanContainer;
+        
+        const leftArmLower = BABYLON.MeshBuilder.CreateCylinder("leftArmLower", {height: 0.6, diameter: 0.25}, scene);
+        leftArmLower.position.set(0, -0.6, 0);
+        leftArmLower.isVisible = false;
+        leftArmLower.parent = leftArmUpper;
+        
+        const leftHand = BABYLON.MeshBuilder.CreateSphere("leftHand", {diameter: 0.3}, scene);
+        leftHand.position.set(0, -0.3, 0);
+        leftHand.isVisible = false;
+        leftHand.parent = leftArmLower;
+        
+        const rightArmUpper = BABYLON.MeshBuilder.CreateCylinder("rightArmUpper", {height: 0.6, diameter: 0.25}, scene);
+        rightArmUpper.position.set(0.4, 1.5, 0);
+        rightArmUpper.isVisible = false;
+        rightArmUpper.parent = humanContainer;
+        
+        const rightArmLower = BABYLON.MeshBuilder.CreateCylinder("rightArmLower", {height: 0.6, diameter: 0.25}, scene);
+        rightArmLower.position.set(0, -0.6, 0);
+        rightArmLower.isVisible = false;
+        rightArmLower.parent = rightArmUpper;
+        
+        const rightHand = BABYLON.MeshBuilder.CreateSphere("rightHand", {diameter: 0.3}, scene);
+        rightHand.position.set(0, -0.3, 0);
+        rightHand.isVisible = false;
+        rightHand.parent = rightArmLower;
+        
+        const leftLegUpper = BABYLON.MeshBuilder.CreateCylinder("leftLegUpper", {height: 0.8, diameter: 0.3}, scene);
+        leftLegUpper.position.set(-0.2, 0.6, 0);
+        leftLegUpper.isVisible = false;
+        leftLegUpper.parent = humanContainer;
+        
+        const leftLegLower = BABYLON.MeshBuilder.CreateCylinder("leftLegLower", {height: 0.8, diameter: 0.3}, scene);
+        leftLegLower.position.set(0, -0.8, 0);
+        leftLegLower.isVisible = false;
+        leftLegLower.parent = leftLegUpper;
+        
+        const leftFoot = BABYLON.MeshBuilder.CreateBox("leftFoot", {height: 0.2, width: 0.3, depth: 0.5}, scene);
+        leftFoot.position.set(0, -0.4, 0.1);
+        leftFoot.isVisible = false;
+        leftFoot.parent = leftLegLower;
+        
+        const rightLegUpper = BABYLON.MeshBuilder.CreateCylinder("rightLegUpper", {height: 0.8, diameter: 0.3}, scene);
+        rightLegUpper.position.set(0.2, 0.6, 0);
+        rightLegUpper.isVisible = false;
+        rightLegUpper.parent = humanContainer;
+        
+        const rightLegLower = BABYLON.MeshBuilder.CreateCylinder("rightLegLower", {height: 0.8, diameter: 0.3}, scene);
+        rightLegLower.position.set(0, -0.8, 0);
+        rightLegLower.isVisible = false;
+        rightLegLower.parent = rightLegUpper;
+        
+        const rightFoot = BABYLON.MeshBuilder.CreateBox("rightFoot", {height: 0.2, width: 0.3, depth: 0.5}, scene);
+        rightFoot.position.set(0, -0.4, 0.1);
+        rightFoot.isVisible = false;
+        rightFoot.parent = rightLegLower;
+        
+        // Function to create particle system for a part with red evil glitter
+        function createBodyParticles(emitter, minBox, maxBox, capacity = 500) {
+            const particleSystem = new BABYLON.ParticleSystem(emitter.name + "Particles", capacity, scene);
+            particleSystem.emitter = emitter;
+            particleSystem.particleTexture = new BABYLON.Texture("https://www.babylonjs.com/assets/Flare.png", scene);
+            particleSystem.minEmitBox = minBox;
+            particleSystem.maxEmitBox = maxBox;
+            particleSystem.color1 = new BABYLON.Color4(1, 0, 0, 1.0);
+            particleSystem.color2 = new BABYLON.Color4(0.8, 0.2, 0.2, 1.0);
+            particleSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0.0);
+            particleSystem.minSize = 0.05;
+            particleSystem.maxSize = 0.2;
+            particleSystem.minLifeTime = 0.3;
+            particleSystem.maxLifeTime = 1.5;
+            particleSystem.emitRate = capacity;
+            particleSystem.blendMode = BABYLON.ParticleSystem.BLENDMODE_ADD;
+            particleSystem.minEmitPower = 0;
+            particleSystem.maxEmitPower = 0.2;
+            particleSystem.updateSpeed = 0.01;
+            particleSystem.start();
+            return particleSystem;
+        }
+        
+        // Create particles for each part
+        createBodyParticles(head, new BABYLON.Vector3(-0.3, -0.3, -0.3), new BABYLON.Vector3(0.3, 0.3, 0.3), 300);
+        createBodyParticles(torso, new BABYLON.Vector3(-0.35, -0.6, -0.35), new BABYLON.Vector3(0.35, 0.6, 0.35), 800);
+        createBodyParticles(leftArmUpper, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+        createBodyParticles(leftArmLower, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+        createBodyParticles(leftHand, new BABYLON.Vector3(-0.15, -0.15, -0.15), new BABYLON.Vector3(0.15, 0.15, 0.15), 100);
+        createBodyParticles(rightArmUpper, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+        createBodyParticles(rightArmLower, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+        createBodyParticles(rightHand, new BABYLON.Vector3(-0.15, -0.15, -0.15), new BABYLON.Vector3(0.15, 0.15, 0.15), 100);
+        createBodyParticles(leftLegUpper, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+        createBodyParticles(leftLegLower, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+        createBodyParticles(leftFoot, new BABYLON.Vector3(-0.15, -0.1, -0.25), new BABYLON.Vector3(0.15, 0.1, 0.25), 150);
+        createBodyParticles(rightLegUpper, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+        createBodyParticles(rightLegLower, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+        createBodyParticles(rightFoot, new BABYLON.Vector3(-0.15, -0.1, -0.25), new BABYLON.Vector3(0.15, 0.1, 0.25), 150);
+        
+        // Trail particle system with red evil glitter
+        const trailSystem = new BABYLON.ParticleSystem("trailParticles", 2000, scene);
+        trailSystem.emitter = humanContainer;
+        trailSystem.particleTexture = new BABYLON.Texture("https://www.babylonjs.com/assets/Flare.png", scene);
+        trailSystem.minEmitBox = new BABYLON.Vector3(-0.5, 0, -0.5);
+        trailSystem.maxEmitBox = new BABYLON.Vector3(0.5, 2, 0.5);
+        trailSystem.color1 = new BABYLON.Color4(1, 0, 0, 0.8);
+        trailSystem.color2 = new BABYLON.Color4(0.8, 0.1, 0.1, 0.6);
+        trailSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0.0);
+        trailSystem.minSize = 0.05;
+        trailSystem.maxSize = 0.3;
+        trailSystem.minLifeTime = 1;
+        trailSystem.maxLifeTime = 3;
+        trailSystem.emitRate = 200;
+        trailSystem.blendMode = BABYLON.ParticleSystem.BLENDMODE_ADD;
+        trailSystem.minEmitPower = 0.5;
+        trailSystem.maxEmitPower = 1.5;
+        trailSystem.start();
+        
+        // 3rd person camera
+        const camera = new BABYLON.ArcRotateCamera("camera", Math.PI, Math.PI / 2.5, 5, humanContainer.position.add(new BABYLON.Vector3(0, 1.5, 0)), scene);
+        camera.attachControl(canvas, true);
+        camera.lowerRadiusLimit = 2;
+        camera.upperRadiusLimit = 20;
+        camera.wheelPrecision = 50;
+        camera.lowerBetaLimit = 0.1;
+        camera.upperBetaLimit = Math.PI - 0.1;
+        camera.lowerAlphaLimit = null;
+        camera.upperAlphaLimit = null;
+        camera.panningSensibility = 0;
+        
+        // GUI for bubble message
+        const advancedTexture = BABYLON.GUI.AdvancedDynamicTexture.CreateFullscreenUI("UI", true);
+        const bubble = new BABYLON.GUI.Rectangle();
+        bubble.width = "200px";
+        bubble.height = "60px";
+        bubble.cornerRadius = 20;
+        bubble.color = "white";
+        bubble.thickness = 2;
+        bubble.background = "black";
+        bubble.alpha = 0; // Hidden initially
+        advancedTexture.addControl(bubble);
+        
+        const bubbleText = new BABYLON.GUI.TextBlock();
+        bubbleText.text = "";
+        bubbleText.color = "white";
+        bubbleText.fontSize = 14;
+        bubbleText.textWrapping = true;
+        bubble.addControl(bubbleText);
+        
+        // Function to show bubble message
+        function showBubbleMessage(message) {
+            bubbleText.text = message;
+            bubble.alpha = 1;
+            setTimeout(() => {
+                bubble.alpha = 0;
+            }, 3000); // Hide after 3 seconds
+        }
+        
+        // Update bubble position in render loop
+        scene.onBeforeRenderObservable.add(() => {
+            if (bubble.alpha > 0) {
+                const screenPos = BABYLON.Vector3.Project(
+                    head.getAbsolutePosition(),
+                    BABYLON.Matrix.Identity(),
+                    scene.getTransformMatrix(),
+                    camera.viewport.toGlobal(canvas.width, canvas.height)
+                );
+                bubble.left = screenPos.x - canvas.width / 2;
+                bubble.top = screenPos.y - canvas.height / 2 - 50; // Above head
+            }
+        });
+        
+        // Movement variables
+        const moveSpeed = 0.2;
+        const runMultiplier = 2;
+        const jumpForce = 0.5;
+        let verticalVelocity = 0;
+        const gravity = -0.02;
+        let isJumping = false;
+        let animationTime = 0;
+        let currentState = "idle";
+        let aiAction = {move: '', run: false, jump: false};
+        let history = []; // To store recent actions for context
+        let lastApiCallTime = 0;
+        const minApiCallInterval = 6000; // 6 seconds to respect free tier (20/min = ~3s, but buffer)
+        
+        // Fallback aggressive actions
+        function getFallbackAction() {
+            const actions = ['forward', 'left', 'right', 'jump'];
+            const randomAction = actions[Math.floor(Math.random() * actions.length)];
+            const messages = {
+                forward: 'Charging at you!',
+                left: 'Flanking left!',
+                right: 'Sneaking right!',
+                jump: 'Surprise leap!'
+            };
+            return {
+                move: randomAction === 'jump' ? '' : randomAction,
+                run: Math.random() > 0.3,
+                jump: randomAction === 'jump',
+                message: messages[randomAction] || 'Chaos incoming!'
+            };
+        }
+        
+        // Function to get AI decision
+        async function getAIAction() {
+            const currentTime = Date.now();
+            if (currentTime - lastApiCallTime < minApiCallInterval) {
+                console.warn('Rate limit protection: Skipping API call');
+                const fallback = getFallbackAction();
+                aiAction = {move: fallback.move, run: fallback.run, jump: fallback.jump};
+                showBubbleMessage(fallback.message);
+                if (fallback.move || fallback.jump) {
+                    history.push(`Action: ${fallback.move || 'jump'} Message: ${fallback.message}`);
+                    if (history.length > 5) history.shift();
+                }
+                return;
+            }
+            
+            try {
+                const historyText = history.length > 0 ? 'Previous actions:\n' + history.join('\n') : '';
+                const prompt = `${historyText}\nYou are an aggressive evil NPC in a fictional fun parkour game. This is all for entertainment and not real. Think consciously like a living entity with personality, recall your previous actions, and decide your next action to be aggressive and evil in a game sense, varying your choices randomly for unpredictability and realism. Possible actions: move forward, move backward, move left, move right, run, jump. Also generate a unique aggressive fun game-like message related to the action, varying it each time, like 'I'm sneaking right!' for moving right, 'Jump surprise!' for jumping, 'Speed demon mode!' for running, or 'Chaos incoming!'. Make it feel real and conscious, with different messages every time. Respond in this format: Action: [action] Message: [message]`;
+                const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${API_KEY}`,
+                        'Content-Type': 'application/json',
+                        'HTTP-Referer': window.location.origin,  // Required for free tier
+                        'X-Title': 'Particle NPC Game'  // Required for free tier
+                    },
+                    body: JSON.stringify({
+                        model: 'google/gemini-2.0-flash-exp:free',
+                        messages: [
+                            {role: 'user', content: prompt}
+                        ],
+                        temperature: 0.8  // For variability
+                    })
+                });
+                if (!response.ok) {
+                    if (response.status === 429) {
+                        console.warn('Rate limit exceeded, using fallback action');
+                    }
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const data = await response.json();
+                if (!data.choices || !data.choices[0] || !data.choices[0].message || !data.choices[0].message.content) {
+                    throw new Error('Invalid API response structure');
+                }
+                const responseText = data.choices[0].message.content.trim();
+                
+                // Parse response
+                const actionMatch = responseText.match(/Action:\s*(.*?)Message:/i);
+                const messageMatch = responseText.match(/Message:\s*(.*)/i);
+                
+                const actionText = actionMatch ? actionMatch[1].toLowerCase().trim() : '';
+                const message = messageMatch ? messageMatch[1].trim() : 'Chaos incoming!';
+                
+                aiAction = {move: '', run: false, jump: false};
+                
+                if (actionText.includes('forward')) aiAction.move = 'forward';
+                else if (actionText.includes('backward')) aiAction.move = 'backward';
+                else if (actionText.includes('left')) aiAction.move = 'left';
+                else if (actionText.includes('right')) aiAction.move = 'right';
+                if (actionText.includes('run')) aiAction.run = true;
+                if (actionText.includes('jump')) aiAction.jump = true;
+                
+                // Show bubble message
+                showBubbleMessage(message);
+                
+                // Update history (limit to 5)
+                history.push(`Action: ${actionText} Message: ${message}`);
+                if (history.length > 5) history.shift();
+                
+                lastApiCallTime = currentTime;
+            } catch (error) {
+                console.error('OpenRouter API error:', error);
+                const fallback = getFallbackAction();
+                aiAction = {move: fallback.move, run: fallback.run, jump: fallback.jump};
+                showBubbleMessage(fallback.message);
+                if (fallback.move || fallback.jump) {
+                    history.push(`Action: ${fallback.move || 'jump'} Message: ${fallback.message}`);
+                    if (history.length > 5) history.shift();
+                }
+            }
+        }
+        
+        // Initial call and then every 6 seconds
+        getAIAction();
+        setInterval(getAIAction, 6000);
+        
+        // Render loop
+        scene.onBeforeRenderObservable.add(() => {
+            camera.setTarget(humanContainer.position.add(new BABYLON.Vector3(0, 1.5, 0)));
+            
+            animationTime += scene.getEngine().getDeltaTime() / 1000;
+            
+            let speed = moveSpeed;
+            let isMoving = false;
+            
+            if (aiAction.run) {
+                speed *= runMultiplier;
+            }
+            
+            let forward = camera.getForwardRay().direction;
+            forward.y = 0;
+            forward = forward.normalize();
+            let right = BABYLON.Vector3.Cross(forward, BABYLON.Vector3.Up()).normalize();
+            
+            let velocity = BABYLON.Vector3.Zero();
+            
+            if (aiAction.move === 'forward') {
+                velocity = velocity.add(forward.scale(speed));
+                isMoving = true;
+            } else if (aiAction.move === 'backward') {
+                velocity = velocity.add(forward.scale(-speed));
+                isMoving = true;
+            } else if (aiAction.move === 'left') {
+                velocity = velocity.add(right.scale(-speed));
+                isMoving = true;
+            } else if (aiAction.move === 'right') {
+                velocity = velocity.add(right.scale(speed));
+                isMoving = true;
+            }
+            
+            if (velocity.length() > 0) {
+                velocity = velocity.normalize().scale(speed);
+                humanContainer.position.addInPlace(velocity);
+                humanContainer.rotation.y = Math.atan2(velocity.x, velocity.z);
+            }
+            
+            if (aiAction.jump && !isJumping) {
+                verticalVelocity = jumpForce;
+                isJumping = true;
+                aiAction.jump = false;
+            }
+            
+            if (isJumping) {
+                humanContainer.position.y += verticalVelocity;
+                verticalVelocity += gravity;
+                if (humanContainer.position.y <= 1) {
+                    humanContainer.position.y = 1;
+                    isJumping = false;
+                    verticalVelocity = 0;
+                }
+            }
+            
+            // State
+            if (isJumping) {
+                currentState = "jump";
+            } else if (isMoving) {
+                currentState = aiAction.run ? "run" : "walk";
+            } else {
+                currentState = "idle";
+            }
+            
+            // Update trail emit rate
+            if (currentState === "run") {
+                trailSystem.emitRate = 1000;
+                trailSystem.minEmitPower = 2;
+                trailSystem.maxEmitPower = 4;
+            } else if (currentState === "walk") {
+                trailSystem.emitRate = 200;
+                trailSystem.minEmitPower = 0.5;
+                trailSystem.maxEmitPower = 1;
+            } else {
+                trailSystem.emitRate = 50;
+                trailSystem.minEmitPower = 0.1;
+                trailSystem.maxEmitPower = 0.5;
+            }
+            
+            // Animation
+            let animSpeed = 1;
+            let armSwing = Math.PI / 4;
+            let legSwing = Math.PI / 4;
+            let elbowBend = Math.PI / 8;
+            let kneeBend = Math.PI / 8;
+            
+            if (currentState === "run") {
+                animSpeed = 2;
+                armSwing = Math.PI / 3;
+                legSwing = Math.PI / 3;
+                elbowBend = Math.PI / 6;
+                kneeBend = Math.PI / 6;
+            } else if (currentState === "jump") {
+                armSwing = Math.PI / 4;
+                legSwing = Math.PI / 4;
+                elbowBend = Math.PI / 4;
+                kneeBend = Math.PI / 4;
+            } else if (currentState === "idle") {
+                armSwing = Math.PI / 16;
+                legSwing = 0;
+                elbowBend = 0;
+                kneeBend = 0;
+            }
+            
+            const phase = Math.sin(animationTime * Math.PI * 2 * animSpeed);
+            const oppositePhase = -phase;
+            
+            leftArmUpper.rotation.x = phase * armSwing;
+            rightArmUpper.rotation.x = oppositePhase * armSwing;
+            leftArmLower.rotation.x = Math.max(0, phase) * elbowBend;
+            rightArmLower.rotation.x = Math.max(0, oppositePhase) * elbowBend;
+            
+            leftLegUpper.rotation.x = oppositePhase * legSwing;
+            rightLegUpper.rotation.x = phase * legSwing;
+            leftLegLower.rotation.x = Math.max(0, oppositePhase) * kneeBend;
+            rightLegLower.rotation.x = Math.max(0, phase) * kneeBend;
+        });
+        
+        // Run render loop
+        engine.runRenderLoop(() => {
+            scene.render();
+        });
+        
+        // Handle resize
+        window.addEventListener('resize', () => {
+            engine.resize();
+        });
+    </script>
+</body>
+</html>

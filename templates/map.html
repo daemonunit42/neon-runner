@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Neon Vice City - Babylon.js</title>
+
+  <!-- Babylon.js Core + Materials + Loaders -->
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script src="https://cdn.babylonjs.com/materialsLibrary/babylonjs.materials.min.js"></script>
+  <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+
+  <style>
+    html, body { 
+      width: 100%; 
+      height: 100%; 
+      margin: 0; 
+      overflow: hidden; 
+      background: black; 
+    }
+    canvas { width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="renderCanvas"></canvas>
+
+  <script>
+    const canvas = document.getElementById("renderCanvas");
+    const engine = new BABYLON.Engine(canvas, true);
+
+    const createScene = function () {
+      const scene = new BABYLON.Scene(engine);
+      scene.clearColor = new BABYLON.Color3(0, 0, 0);
+
+      // Camera setup for Vice City layout
+      const camera = new BABYLON.ArcRotateCamera("Camera", Math.PI / 2.5, Math.PI / 3, 100, BABYLON.Vector3.Zero(), scene);
+      camera.attachControl(canvas, true);
+      camera.lowerRadiusLimit = 40;
+      camera.upperRadiusLimit = 180;
+      camera.wheelPrecision = 15;
+      camera.lowerBetaLimit = 0.4;
+      camera.upperBetaLimit = 1.4;
+      camera.useAutoRotationBehavior = false;
+
+      // Simple ambient light
+      const light = new BABYLON.HemisphericLight("light", new BABYLON.Vector3(0, 1, 0), scene);
+      light.intensity = 0.5;
+
+      // Glow layer for neon effects
+      const glow = new BABYLON.GlowLayer("glow", scene);
+      glow.intensity = 2.0;
+
+      // Materials
+      const buildingMat = new BABYLON.StandardMaterial("buildingMat", scene);
+      buildingMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+      buildingMat.specularColor = new BABYLON.Color3(0, 0, 0);
+      buildingMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
+
+      const windowMat = new BABYLON.StandardMaterial("windowMat", scene);
+      windowMat.emissiveColor = new BABYLON.Color3(0.8, 0.8, 0.2);
+
+      const ventMat = new BABYLON.StandardMaterial("ventMat", scene);
+      ventMat.diffuseColor = new BABYLON.Color3(0.3, 0.3, 0.3);
+
+      const roofMat = new BABYLON.StandardMaterial("roofMat", scene);
+      roofMat.diffuseColor = new BABYLON.Color3(0.2, 0.2, 0.2);
+
+      const bridgeMat = new BABYLON.StandardMaterial("bridgeMat", scene);
+      bridgeMat.diffuseColor = new BABYLON.Color3(0.1, 0.1, 0.1);
+      bridgeMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
+
+      const fountainMat = new BABYLON.StandardMaterial("fountainMat", scene);
+      fountainMat.diffuseColor = new BABYLON.Color3(0.5, 0.5, 0.5);
+      fountainMat.emissiveColor = new BABYLON.Color3(0, 0.5, 0.5);
+
+      const towerMat = new BABYLON.StandardMaterial("towerMat", scene);
+      towerMat.diffuseColor = new BABYLON.Color3(0.8, 0.2, 0.2);
+      towerMat.emissiveColor = new BABYLON.Color3(0.5, 0, 0);
+
+      const neonColors = [
+        new BABYLON.Color4(1, 0.2, 0.8, 1), // Pink
+        new BABYLON.Color4(0.2, 0.8, 1, 1), // Cyan
+        new BABYLON.Color4(1, 0.5, 0.2, 1), // Orange
+        new BABYLON.Color4(0.5, 1, 0.2, 1)  // Green
+      ];
+
+      // Create building with windows, vents, and optional rooftop
+      function createBuilding(x, z, height, width = 10, depth = 10) {
+        const box = BABYLON.MeshBuilder.CreateBox("building", {height, width, depth}, scene);
+        box.position.set(x, height / 2, z);
+        box.material = buildingMat;
+        box.enableEdgesRendering();
+        box.edgesWidth = 3.0;
+        box.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+        if (Math.random() > 0.3) {
+          const numWindows = Math.floor(Math.random() * 3) + 1;
+          for (let i = 0; i < numWindows; i++) {
+            const window = BABYLON.MeshBuilder.CreateBox("window", {width: 2, height: 2, depth: 0.1}, scene);
+            window.position.set(
+              x + (Math.random() - 0.5) * (width - 2),
+              Math.random() * (height - 3) + 1.5,
+              z + depth / 2 + 0.05
+            );
+            window.material = windowMat;
+            window.enableEdgesRendering();
+            window.edgesWidth = 2.0;
+            window.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+          }
+        }
+
+        if (Math.random() > 0.5) {
+          const vent = BABYLON.MeshBuilder.CreateBox("vent", {width: 1.5, height: 0.5, depth: 0.3}, scene);
+          vent.position.set(
+            x + (Math.random() - 0.5) * (width - 1.5),
+            Math.random() * (height - 2) + 1,
+            z + depth / 2 + 0.15
+          );
+          vent.material = ventMat;
+          vent.enableEdgesRendering();
+          vent.edgesWidth = 2.0;
+          vent.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+        }
+
+        if (Math.random() > 0.4) {
+          const roof = BABYLON.MeshBuilder.CreateBox("roof", {height: 1, width: width + 1, depth: depth + 1}, scene);
+          roof.position.set(x, height + 0.5, z);
+          roof.material = roofMat;
+          roof.enableEdgesRendering();
+          roof.edgesWidth = 2.0;
+          roof.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+          if (Math.random() > 0.6) {
+            const rod = BABYLON.MeshBuilder.CreateCylinder("rod", {height: 2, diameter: 0.2}, scene);
+            rod.position.set(x, height + 1.5, z);
+            rod.material = buildingMat;
+            rod.enableEdgesRendering();
+            rod.edgesWidth = 2.0;
+            rod.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+            const bulb = BABYLON.MeshBuilder.CreateSphere("bulb", {diameter: 0.3}, scene);
+            bulb.position.set(x, height + 2.2, z);
+            bulb.material = windowMat;
+            scene.registerBeforeRender(() => {
+              const blinkFactor = 0.5 + 0.5 * Math.sin(Date.now() / 500);
+              bulb.material.emissiveColor = new BABYLON.Color3(0.8, 0.8, 0.2 * blinkFactor);
+            });
+          }
+        }
+
+        // Billboards attached to building sides
+        const sides = [
+          {x: x - width / 2 - 0.1, z: z, rotation: 0},
+          {x: x + width / 2 + 0.1, z: z, rotation: Math.PI},
+          {x: x, z: z - depth / 2 - 0.1, rotation: Math.PI / 2},
+          {x: x, z: z + depth / 2 + 0.1, rotation: -Math.PI / 2}
+        ];
+        if (Math.random() > 0.3) {
+          const side = sides[Math.floor(Math.random() * sides.length)];
+          const billboardMat = new BABYLON.StandardMaterial("billboardMat", scene);
+          billboardMat.emissiveColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+          const billboard = BABYLON.MeshBuilder.CreatePlane("billboard", {width: width * 0.6, height: 3}, scene);
+          billboard.position.set(side.x, height * 0.7, side.z);
+          billboard.rotation.y = side.rotation;
+          billboard.material = billboardMat;
+          billboard.enableEdgesRendering();
+          billboard.edgesWidth = 2.0;
+          billboard.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+        }
+
+        return box;
+      }
+
+      // Adjusted building placement
+      const positions = [];
+      const numBuildings = 35;
+      for (let i = 0; i < numBuildings; i++) {
+        const x = (Math.random() - 0.5) * 300;
+        const z = (Math.random() - 0.5) * 300;
+        const h = 15 + Math.random() * 50;
+        const width = 8 + Math.random() * 8;
+        const depth = 8 + Math.random() * 8;
+        positions.push([x, z, h, width, depth]);
+      }
+
+      positions.forEach(([x, z, h, w, d]) => createBuilding(x, z, h, w, d));
+
+      // Four-way road with fountain
+      const roadMat = new BABYLON.GridMaterial("roadMat", scene);
+      roadMat.mainColor = new BABYLON.Color3(0, 0, 0);
+      roadMat.lineColor = new BABYLON.Color3(0, 1, 0.3);
+      roadMat.gridRatio = 2;
+      roadMat.opacity = 0.95;
+
+      const roadWidth = 40;
+      const roadLength = 300;
+      const roads = [
+        {x: 0, z: roadWidth / 2, width: roadLength, height: roadWidth},
+        {x: 0, z: -roadWidth / 2, width: roadLength, height: roadWidth},
+        {x: roadWidth / 2, z: 0, width: roadWidth, height: roadLength},
+        {x: -roadWidth / 2, z: 0, width: roadWidth, height: roadLength}
+      ];
+
+      roads.forEach(({x, z, width, height}) => {
+        const road = BABYLON.MeshBuilder.CreateGround("road", {width, height, subdivisions: 50}, scene);
+        road.position.set(x, 0.01, z);
+        road.material = roadMat;
+        road.enableEdgesRendering();
+        road.edgesWidth = 2.0;
+        road.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+      });
+
+      // Larger fountain with enhanced water flow
+      const fountainBase = BABYLON.MeshBuilder.CreateCylinder("fountainBase", {height: 3, diameter: 15}, scene);
+      fountainBase.position.set(0, 1.5, 0);
+      fountainBase.material = fountainMat;
+      fountainBase.enableEdgesRendering();
+      fountainBase.edgesWidth = 2.0;
+      fountainBase.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+      const waterBase = BABYLON.MeshBuilder.CreateCylinder("waterBase", {height: 0.5, diameter: 12}, scene);
+      waterBase.position.set(0, 2.75, 0);
+      waterBase.material = fountainMat;
+
+      const particleSystem = new BABYLON.ParticleSystem("waterParticles", 3000, scene);
+      particleSystem.particleTexture = new BABYLON.Texture("https://www.babylonjs-playground.com/textures/flare.png", scene);
+      particleSystem.emitter = new BABYLON.Vector3(0, 2.5, 0);
+      particleSystem.minEmitBox = new BABYLON.Vector3(-4, 0, -4);
+      particleSystem.maxEmitBox = new BABYLON.Vector3(4, 0, 4);
+      particleSystem.color1 = new BABYLON.Color4(0, 0.5, 0.8, 0.8);
+      particleSystem.color2 = new BABYLON.Color4(0, 0.8, 1, 0.8);
+      particleSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0);
+      particleSystem.minSize = 0.2;
+      particleSystem.maxSize = 0.5;
+      particleSystem.minLifeTime = 0.5;
+      particleSystem.maxLifeTime = 2.0;
+      particleSystem.emitRate = 800;
+      particleSystem.direction1 = new BABYLON.Vector3(-0.5, 6, -0.5);
+      particleSystem.direction2 = new BABYLON.Vector3(0.5, 8, 0.5);
+      particleSystem.minEmitPower = 1.5;
+      particleSystem.maxEmitPower = 4.0;
+      particleSystem.updateSpeed = 0.01;
+      particleSystem.start();
+
+      // Streetlights
+      const lightMat = new BABYLON.StandardMaterial("lightMat", scene);
+      lightMat.emissiveColor = new BABYLON.Color3(1, 0.9, 0.7);
+
+      const streetLightPositions = [
+        [-roadWidth / 2, roadWidth / 2], [roadWidth / 2, roadWidth / 2],
+        [-roadWidth / 2, -roadWidth / 2], [roadWidth / 2, -roadWidth / 2]
+      ];
+
+      streetLightPositions.forEach(([x, z]) => {
+        const pole = BABYLON.MeshBuilder.CreateCylinder("pole", {height: 12, diameter: 0.3}, scene);
+        pole.position.set(x, 6, z);
+        pole.material = buildingMat;
+        pole.enableEdgesRendering();
+        pole.edgesWidth = 2.0;
+        pole.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+        const lamp = BABYLON.MeshBuilder.CreateBox("lamp", {width: 0.8, height: 0.5, depth: 0.8}, scene);
+        lamp.position.set(x, 11.75, z);
+        lamp.material = lightMat;
+        lamp.enableEdgesRendering();
+        lamp.edgesWidth = 2.0;
+        lamp.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+        const pointLight = new BABYLON.PointLight("pointLight", new BABYLON.Vector3(x, 12, z), scene);
+        pointLight.intensity = 10;
+        pointLight.range = 20;
+        pointLight.diffuse = new BABYLON.Color3(1, 0.9, 0.7);
+      });
+
+      // Fixed broken bridges
+      const bridgeHeight = 20;
+      const bridgeWidth = 8;
+      const bridgeDepth = 2;
+      const bridges = [
+        // East-West bridge
+        [
+          {x: -120, z: 0, length: 70, broken: false},
+          {x: -20, z: 0, length: 40, broken: true},
+          {x: 40, z: 0, length: 80, broken: false}
+        ],
+        // North-South bridge
+        [
+          {x: 0, z: -120, length: 70, broken: false},
+          {x: 0, z: -20, length: 40, broken: true},
+          {x: 0, z: 40, length: 80, broken: false}
+        ]
+      ];
+
+      bridges.forEach(bridgeSegments => {
+        bridgeSegments.forEach(segment => {
+          if (!segment.broken) {
+            const bridge = BABYLON.MeshBuilder.CreateBox("bridge", {height: bridgeDepth, width: bridgeWidth, depth: segment.length}, scene);
+            bridge.position.set(segment.x, bridgeHeight, segment.z);
+            bridge.material = bridgeMat;
+            bridge.enableEdgesRendering();
+            bridge.edgesWidth = 2.0;
+            bridge.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+            const pillar1 = BABYLON.MeshBuilder.CreateCylinder("pillar", {height: bridgeHeight, diameter: 3}, scene);
+            pillar1.position.set(segment.x - segment.length / 3, bridgeHeight / 2, segment.z);
+            pillar1.material = bridgeMat;
+            pillar1.enableEdgesRendering();
+            pillar1.edgesWidth = 2.0;
+            pillar1.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+            const pillar2 = BABYLON.MeshBuilder.CreateCylinder("pillar", {height: bridgeHeight, diameter: 3}, scene);
+            pillar2.position.set(segment.x + segment.length / 3, bridgeHeight / 2, segment.z);
+            pillar2.material = bridgeMat;
+            pillar2.enableEdgesRendering();
+            pillar2.edgesWidth = 2.0;
+            pillar2.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+            const railLeft = BABYLON.MeshBuilder.CreateBox("rail", {height: 1, width: 0.2, depth: segment.length}, scene);
+            railLeft.position.set(segment.x - bridgeWidth / 2 + 0.1, bridgeHeight + 0.5, segment.z);
+            railLeft.material = bridgeMat;
+            railLeft.enableEdgesRendering();
+            railLeft.edgesWidth = 2.0;
+            railLeft.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+            const railRight = BABYLON.MeshBuilder.CreateBox("rail", {height: 1, width: 0.2, depth: segment.length}, scene);
+            railRight.position.set(segment.x + bridgeWidth / 2 - 0.1, bridgeHeight + 0.5, segment.z);
+            railRight.material = bridgeMat;
+            railRight.enableEdgesRendering();
+            railRight.edgesWidth = 2.0;
+            railRight.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+          } else {
+            const leftEnd = BABYLON.MeshBuilder.CreateBox("bridgeEnd", {height: bridgeDepth, width: bridgeWidth, depth: 10}, scene);
+            leftEnd.position.set(segment.x - 20, bridgeHeight, segment.z);
+            leftEnd.material = bridgeMat;
+            leftEnd.enableEdgesRendering();
+            leftEnd.edgesWidth = 2.0;
+            leftEnd.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+            const pillarLeft = BABYLON.MeshBuilder.CreateCylinder("pillar", {height: bridgeHeight, diameter: 3}, scene);
+            pillarLeft.position.set(segment.x - 20, bridgeHeight / 2, segment.z);
+            pillarLeft.material = bridgeMat;
+            pillarLeft.enableEdgesRendering();
+            pillarLeft.edgesWidth = 2.0;
+            pillarLeft.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+            const rightEnd = BABYLON.MeshBuilder.CreateBox("bridgeEnd", {height: bridgeDepth, width: bridgeWidth, depth: 10}, scene);
+            rightEnd.position.set(segment.x + 20, bridgeHeight, segment.z);
+            rightEnd.material = bridgeMat;
+            rightEnd.enableEdgesRendering();
+            rightEnd.edgesWidth = 2.0;
+            rightEnd.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+            const pillarRight = BABYLON.MeshBuilder.CreateCylinder("pillar", {height: bridgeHeight, diameter: 3}, scene);
+            pillarRight.position.set(segment.x + 20, bridgeHeight / 2, segment.z);
+            pillarRight.material = bridgeMat;
+            pillarRight.enableEdgesRendering();
+            pillarRight.edgesWidth = 2.0;
+            pillarRight.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+          }
+        });
+      });
+
+      // Realistic Tokyo Tower
+      const towerBase1 = BABYLON.MeshBuilder.CreateCylinder("towerBase1", {height: 50, diameter: 15, tessellation: 3}, scene);
+      towerBase1.position.set(150, 25, 0);
+      towerBase1.material = towerMat;
+      towerBase1.enableEdgesRendering();
+      towerBase1.edgesWidth = 3.0;
+      towerBase1.edgesColor = new BABYLON.Color4(1, 0, 0, 1);
+
+      const towerBase2 = BABYLON.MeshBuilder.CreateCylinder("towerBase2", {height: 30, diameter: 10, tessellation: 3}, scene);
+      towerBase2.position.set(150, 50, 0);
+      towerBase2.material = towerMat;
+      towerBase2.enableEdgesRendering();
+      towerBase2.edgesWidth = 3.0;
+      towerBase2.edgesColor = new BABYLON.Color4(1, 0, 0, 1);
+
+      const towerTop1 = BABYLON.MeshBuilder.CreateCylinder("towerTop1", {height: 20, diameterTop: 4, diameterBottom: 6, tessellation: 3}, scene);
+      towerTop1.position.set(150, 80, 0);
+      towerTop1.material = towerMat;
+      towerTop1.enableEdgesRendering();
+      towerTop1.edgesWidth = 3.0;
+      towerTop1.edgesColor = new BABYLON.Color4(1, 0, 0, 1);
+
+      const towerTop2 = BABYLON.MeshBuilder.CreateCylinder("towerTop2", {height: 10, diameterTop: 2, diameterBottom: 4, tessellation: 3}, scene);
+      towerTop2.position.set(150, 95, 0);
+      towerTop2.material = towerMat;
+      towerTop2.enableEdgesRendering();
+      towerTop2.edgesWidth = 3.0;
+      towerTop2.edgesColor = new BABYLON.Color4(1, 0, 0, 1);
+
+      const antenna = BABYLON.MeshBuilder.CreateCylinder("antenna", {height: 15, diameter: 0.5}, scene);
+      antenna.position.set(150, 107.5, 0);
+      antenna.material = towerMat;
+
+      const topLight = new BABYLON.PointLight("topLight", new BABYLON.Vector3(150, 107.5, 0), scene);
+      topLight.intensity = 10;
+      topLight.range = 50;
+      topLight.diffuse = new BABYLON.Color3(1, 0, 0);
+      scene.registerBeforeRender(() => {
+        const blinkFactor = 0.5 + 0.5 * Math.sin(Date.now() / 500);
+        topLight.intensity = 10 * blinkFactor;
+      });
+
+      const numLines = 4;
+      for (let i = 0; i < numLines; i++) {
+        const angle = (2 * Math.PI * i) / numLines;
+        const line = BABYLON.MeshBuilder.CreateCylinder("line", {height: 80, diameter: 0.2}, scene);
+        line.position.set(156 * Math.cos(angle), 60, 156 * Math.sin(angle));
+        line.material = towerMat;
+        line.enableEdgesRendering();
+        line.edgesWidth = 2.0;
+        line.edgesColor = new BABYLON.Color4(1, 0, 0, 1);
+      }
+
+      // Ground
+      const ground = BABYLON.MeshBuilder.CreateGround("ground", {width: 500, height: 500, subdivisions: 50}, scene);
+      ground.material = roadMat;
+      ground.enableEdgesRendering();
+      ground.edgesWidth = 2.0;
+      ground.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+      return scene;
+    };
+
+    const scene = createScene();
+    engine.runRenderLoop(() => scene.render());
+    window.addEventListener("resize", () => engine.resize());
+  </script>
+</body>
+</html>

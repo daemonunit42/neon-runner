@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Parkour Run - Neon City</title>
+  
+  <!-- Babylon.js -->
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+  <script src="https://cdn.babylonjs.com/materialsLibrary/babylonjs.materials.min.js"></script>
+  
+  <!-- Socket.io -->
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #000;
+      color: white;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    #renderCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      outline: none;
+    }
+
+    .ui-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .player-info {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      background: rgba(0, 0, 0, 0.7);
+      padding: 15px;
+      border-radius: 10px;
+      pointer-events: auto;
+    }
+
+    .player-info h3 {
+      margin-bottom: 10px;
+      font-size: 1.2rem;
+      color: #00ff9d;
+    }
+
+    .controls-panel {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      background: rgba(0, 0, 0, 0.7);
+      padding: 15px;
+      border-radius: 10px;
+      pointer-events: auto;
+    }
+
+    .controls-panel h3 {
+      margin-bottom: 10px;
+      font-size: 1.2rem;
+      color: #00d4ff;
+    }
+
+    .controls-list {
+      list-style: none;
+    }
+
+    .controls-list li {
+      margin: 8px 0;
+      font-size: 0.9rem;
+    }
+
+    .key {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.2);
+      padding: 3px 8px;
+      border-radius: 4px;
+      margin: 0 5px;
+      font-family: monospace;
+      font-weight: bold;
+    }
+
+    .chat-panel {
+      position: absolute;
+      bottom: 20px;
+      right: 20px;
+      width: 300px;
+      background: rgba(0, 0, 0, 0.7);
+      border-radius: 10px;
+      pointer-events: auto;
+    }
+
+    .chat-header {
+      padding: 10px 15px;
+      background: rgba(0, 0, 0, 0.5);
+      border-radius: 10px 10px 0 0;
+      font-weight: bold;
+      color: #00ff9d;
+    }
+
+    .chat-messages {
+      height: 200px;
+      overflow-y: auto;
+      padding: 10px;
+    }
+
+    .chat-message {
+      margin: 5px 0;
+      font-size: 0.9rem;
+    }
+
+    .chat-input {
+      display: flex;
+      padding: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .chat-input input {
+      flex: 1;
+      padding: 8px;
+      background: rgba(255, 255, 255, 0.1);
+      border: none;
+      border-radius: 5px;
+      color: white;
+      outline: none;
+    }
+
+    .chat-input button {
+      margin-left: 5px;
+      padding: 8px 15px;
+      background: #00d4ff;
+      border: none;
+      border-radius: 5px;
+      color: black;
+      cursor: pointer;
+      font-weight: bold;
+    }
+
+    .players-list {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      background: rgba(0, 0, 0, 0.7);
+      padding: 15px;
+      border-radius: 10px;
+      min-width: 200px;
+    }
+
+    .players-list h3 {
+      margin-bottom: 10px;
+      font-size: 1.2rem;
+      color: #ff00ff;
+    }
+
+    .player-item {
+      margin: 5px 0;
+      font-size: 0.9rem;
+      display: flex;
+      align-items: center;
+    }
+
+    .player-color {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      margin-right: 8px;
+    }
+
+    .loading-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 100;
+      transition: opacity 0.5s ease;
+    }
+
+    .loading-text {
+      font-size: 1.5rem;
+      margin-bottom: 20px;
+      text-align: center;
+      color: #00ff9d;
+    }
+
+    .progress-bar {
+      width: 300px;
+      height: 6px;
+      background: #333;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: #00ff9d;
+      width: 0%;
+      transition: width 0.3s ease;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="renderCanvas"></canvas>
+
+  <div class="ui-overlay">
+    <div class="player-info">
+      <h3>Player: {{ username }}</h3>
+      <div>ID: {{ player_id }}</div>
+    </div>
+
+    <div class="players-list" id="playersList">
+      <h3>Online Players (<span id="playerCount">1</span>)</h3>
+      <div class="player-item">
+        <div class="player-color" style="background-color: hsl({{ (hash(username) % 360) }}, 70%, 50%);"></div>
+        <span>{{ username }} (You)</span>
+      </div>
+    </div>
+
+    <div class="controls-panel">
+      <h3>Controls</h3>
+      <ul class="controls-list">
+        <li><span class="key">W</span> Move Forward</li>
+        <li><span class="key">A</span> Move Left</li>
+        <li><span class="key">S</span> Move Backward</li>
+        <li><span class="key">D</span> Move Right</li>
+        <li><span class="key">Space</span> Jump</li>
+        <li><span class="key">Shift</span> Run</li>
+        <li><span class="key">Mouse</span> Look Around</li>
+        <li><span class="key">T</span> Chat</li>
+      </ul>
+    </div>
+
+    <div class="chat-panel">
+      <div class="chat-header">Chat</div>
+      <div class="chat-messages" id="chatMessages">
+        <div class="chat-message" style="color: #00ff9d;">Welcome to Parkour Run!</div>
+      </div>
+      <div class="chat-input">
+        <input type="text" id="chatInput" placeholder="Type a message...">
+        <button onclick="sendMessage()">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="loading-overlay" id="loadingOverlay">
+    <div class="loading-text">Loading Neon City...</div>
+    <div class="progress-bar">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+  </div>
+
+  <script>
+    // Game configuration
+    const CONFIG = {
+      PLAYER_ID: '{{ player_id }}',
+      USERNAME: '{{ username }}',
+      SERVER_URL: window.location.origin
+    };
+
+    // Socket.io connection
+    const socket = io(CONFIG.SERVER_URL);
+    
+    // Game state
+    const gameState = {
+      players: {},
+      localPlayer: null,
+      scene: null,
+      engine: null,
+      isLoaded: false
+    };
+
+    // Initialize game when page loads
+    document.addEventListener('DOMContentLoaded', function() {
+      initGame();
+      initSocketEvents();
+    });
+
+    function initSocketEvents() {
+      // Join game
+      socket.emit('join_game', {
+        player_id: CONFIG.PLAYER_ID,
+        username: CONFIG.USERNAME
+      });
+
+      // Handle current players
+      socket.on('current_players', (data) => {
+        gameState.players = data.players;
+        updatePlayersList();
+      });
+
+      // Handle new player
+      socket.on('player_joined', (data) => {
+        gameState.players[data.player_id] = data.player_data;
+        updatePlayersList();
+        addOtherPlayer(data.player_id, data.player_data);
+      });
+
+      // Handle player movement
+      socket.on('player_moved', (data) => {
+        if (gameState.players[data.player_id] && data.player_id !== CONFIG.PLAYER_ID) {
+          updateOtherPlayer(data.player_id, data.position, data.rotation, data.animation);
+        }
+      });
+
+      // Handle player leaving
+      socket.on('player_left', (data) => {
+        if (gameState.players[data.player_id]) {
+          removeOtherPlayer(data.player_id);
+          delete gameState.players[data.player_id];
+          updatePlayersList();
+        }
+      });
+
+      // Handle chat messages
+      socket.on('new_chat_message', (data) => {
+        addChatMessage(data.username, data.message);
+      });
+    }
+
+    function initGame() {
+      const canvas = document.getElementById('renderCanvas');
+      const engine = new BABYLON.Engine(canvas, true);
+      const scene = new BABYLON.Scene(engine);
+      
+      gameState.engine = engine;
+      gameState.scene = scene;
+      
+      // Setup scene
+      setupScene();
+      
+      // Start render loop
+      engine.runRenderLoop(() => {
+        scene.render();
+      });
+      
+      // Handle resize
+      window.addEventListener('resize', () => {
+        engine.resize();
+      });
+    }
+
+    function setupScene() {
+      const scene = gameState.scene;
+      scene.clearColor = new BABYLON.Color4(0.05, 0.05, 0.1, 1.0);
+      
+      // Camera
+      const camera = new BABYLON.UniversalCamera("camera", new BABYLON.Vector3(0, 5, -10), scene);
+      camera.setTarget(BABYLON.Vector3.Zero());
+      camera.attachControl(scene.getEngine().getRenderingCanvas(), true);
+      camera.speed = 0.5;
+      camera.angularSensibility = 2000;
+      
+      // Lighting
+      const light = new BABYLON.HemisphericLight("light", new BABYLON.Vector3(0, 1, 0), scene);
+      light.intensity = 0.7;
+      
+      const dirLight = new BABYLON.DirectionalLight("dirLight", new BABYLON.Vector3(0, -1, 1), scene);
+      dirLight.position = new BABYLON.Vector3(0, 10, 0);
+      dirLight.intensity = 0.5;
+      
+      // Create neon city environment
+      createNeonCity();
+      
+      // Create local player
+      createLocalPlayer();
+      
+      // Hide loading screen
+      setTimeout(() => {
+        document.getElementById('loadingOverlay').style.opacity = '0';
+        setTimeout(() => {
+          document.getElementById('loadingOverlay').style.display = 'none';
+          gameState.isLoaded = true;
+        }, 500);
+      }, 2000);
+    }
+
+    function createNeonCity() {
+      const scene = gameState.scene;
+      
+      // Ground
+      const ground = BABYLON.MeshBuilder.CreateGround("ground", {width: 200, height: 200}, scene);
+      const groundMat = new BABYLON.StandardMaterial("groundMat", scene);
+      groundMat.diffuseColor = new BABYLON.Color3(0.1, 0.1, 0.1);
+      ground.material = groundMat;
+      
+      // Create buildings
+      const neonColors = [
+        new BABYLON.Color3(1, 0.2, 0.8), // Pink
+        new BABYLON.Color3(0.2, 0.8, 1), // Cyan
+        new BABYLON.Color3(1, 0.5, 0.2), // Orange
+        new BABYLON.Color3(0.5, 1, 0.2)  // Green
+      ];
+      
+      for (let i = 0; i < 20; i++) {
+        const building = BABYLON.MeshBuilder.CreateBox("building", {
+          width: 5 + Math.random() * 10,
+          height: 10 + Math.random() * 30,
+          depth: 5 + Math.random() * 10
+        }, scene);
+        
+        building.position.x = (Math.random() - 0.5) * 180;
+        building.position.z = (Math.random() - 0.5) * 180;
+        building.position.y = building.scaling.y / 2;
+        
+        const buildingMat = new BABYLON.StandardMaterial("buildingMat", scene);
+        buildingMat.diffuseColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+        buildingMat.emissiveColor = buildingMat.diffuseColor.scale(0.3);
+        building.material = buildingMat;
+      }
+      
+      // Roads
+      const roadMat = new BABYLON.StandardMaterial("roadMat", scene);
+      roadMat.diffuseColor = new BABYLON.Color3(0.2, 0.2, 0.2);
+      
+      const road1 = BABYLON.MeshBuilder.CreateGround("road1", {width: 200, height: 10}, scene);
+      road1.position.z = 0;
+      road1.material = roadMat;
+      
+      const road2 = BABYLON.MeshBuilder.CreateGround("road2", {width: 10, height: 200}, scene);
+      road2.position.x = 0;
+      road2.material = roadMat;
+    }
+
+    function createLocalPlayer() {
+      const scene = gameState.scene;
+      
+      // Create a simple player character
+      const player = BABYLON.MeshBuilder.CreateCapsule("player", {
+        height: 2,
+        radius: 0.5
+      }, scene);
+      
+      player.position.y = 1;
+      
+      const playerMat = new BABYLON.StandardMaterial("playerMat", scene);
+      playerMat.diffuseColor = new BABYLON.Color3(0.2, 0.8, 0.2);
+      player.material = playerMat;
+      
+      gameState.localPlayer = player;
+      
+      // Setup player controls
+      setupPlayerControls();
+    }
+
+    function setupPlayerControls() {
+      const scene = gameState.scene;
+      const player = gameState.localPlayer;
+      
+      // Input handling
+      const inputMap = {};
+      scene.actionManager = new BABYLON.ActionManager(scene);
+      
+      scene.actionManager.registerAction(new BABYLON.ExecuteCodeAction(
+        BABYLON.ActionManager.OnKeyDownTrigger,
+        (evt) => {
+          inputMap[evt.sourceEvent.key.toLowerCase()] = true;
+          if (evt.sourceEvent.key.toLowerCase() === 't') {
+            document.getElementById('chatInput').focus();
+          }
+        }
+      ));
+      
+      scene.actionManager.registerAction(new BABYLON.ExecuteCodeAction(
+        BABYLON.ActionManager.OnKeyUpTrigger,
+        (evt) => {
+          inputMap[evt.sourceEvent.key.toLowerCase()] = false;
+        }
+      ));
+      
+      // Movement variables
+      const moveSpeed = 0.1;
+      let isMoving = false;
+      
+      // Game loop for player movement
+      scene.onBeforeRenderObservable.add(() => {
+        if (!player || !gameState.isLoaded) return;
+        
+        let moveDirection = new BABYLON.Vector3(0, 0, 0);
+        let speed = moveSpeed;
+        
+        // Get camera direction
+        const camera = scene.activeCamera;
+        const forward = camera.getForwardRay().direction;
+        const right = camera.getRightRay().direction;
+        
+        forward.y = 0;
+        right.y = 0;
+        forward.normalize();
+        right.normalize();
+        
+        // Movement input
+        if (inputMap['w']) {
+          moveDirection = moveDirection.add(forward);
+          isMoving = true;
+        }
+        if (inputMap['s']) {
+          moveDirection = moveDirection.add(forward.scale(-1));
+          isMoving = true;
+        }
+        if (inputMap['a']) {
+          moveDirection = moveDirection.add(right.scale(-1));
+          isMoving = true;
+        }
+        if (inputMap['d']) {
+          moveDirection = moveDirection.add(right);
+          isMoving = true;
+        }
+        
+        // Apply movement
+        if (moveDirection.length() > 0) {
+          moveDirection.normalize();
+          player.position.addInPlace(moveDirection.scale(speed));
+          
+          // Rotate player to face movement direction
+          if (moveDirection.length() > 0) {
+            const targetRotation = Math.atan2(moveDirection.x, moveDirection.z);
+            player.rotation.y = BABYLON.Scalar.Lerp(player.rotation.y, targetRotation, 0.1);
+          }
+        } else {
+          isMoving = false;
+        }
+        
+        // Jumping
+        if (inputMap[' '] && player.position.y <= 1.1) {
+          player.position.y += 0.5;
+        }
+        
+        // Send position update to server
+        socket.emit('player_move', {
+          player_id: CONFIG.PLAYER_ID,
+          position: {
+            x: player.position.x,
+            y: player.position.y,
+            z: player.position.z
+          },
+          rotation: {
+            x: player.rotation.x,
+            y: player.rotation.y,
+            z: player.rotation.z
+          },
+          animation: isMoving ? 'run' : 'idle'
+        });
+      });
+    }
+
+    function addOtherPlayer(playerId, playerData) {
+      const scene = gameState.scene;
+      
+      const otherPlayer = BABYLON.MeshBuilder.CreateCapsule("player_" + playerId, {
+        height: 2,
+        radius: 0.5
+      }, scene);
+      
+      otherPlayer.position = new BABYLON.Vector3(
+        playerData.position.x,
+        playerData.position.y,
+        playerData.position.z
+      );
+      
+      const playerMat = new BABYLON.StandardMaterial("playerMat_" + playerId, scene);
+      
+      // Use the player's assigned color
+      const colorStr = playerData.color || '#00ff9d';
+      const rgb = hexToRgb(colorStr);
+      playerMat.diffuseColor = new BABYLON.Color3(rgb.r / 255, rgb.g / 255, rgb.b / 255);
+      otherPlayer.material = playerMat;
+      
+      // Add username label
+      const advancedTexture = BABYLON.GUI.AdvancedDynamicTexture.CreateFullscreenUI("UI");
+      const label = new BABYLON.GUI.TextBlock();
+      label.text = playerData.username;
+      label.color = "white";
+      label.fontSize = 14;
+      
+      const plane = BABYLON.MeshBuilder.CreatePlane("plane", {size: 2}, scene);
+      plane.position.y = 2.5;
+      plane.parent = otherPlayer;
+      
+      const adt = BABYLON.GUI.AdvancedDynamicTexture.CreateForMesh(plane);
+      adt.addControl(label);
+      
+      gameState.players[playerId].mesh = otherPlayer;
+    }
+
+    function updateOtherPlayer(playerId, position, rotation, animation) {
+      const playerData = gameState.players[playerId];
+      if (playerData && playerData.mesh) {
+        playerData.mesh.position.x = position.x;
+        playerData.mesh.position.y = position.y;
+        playerData.mesh.position.z = position.z;
+        playerData.mesh.rotation.y = rotation.y;
+      }
+    }
+
+    function removeOtherPlayer(playerId) {
+      const playerData = gameState.players[playerId];
+      if (playerData && playerData.mesh) {
+        playerData.mesh.dispose();
+      }
+    }
+
+    function updatePlayersList() {
+      const playersList = document.getElementById('playersList');
+      const playerCount = document.getElementById('playerCount');
+      
+      // Clear existing players (except local player)
+      const playerItems = playersList.querySelectorAll('.player-item:not(:first-child)');
+      playerItems.forEach(item => item.remove());
+      
+      // Add other players
+      Object.keys(gameState.players).forEach(playerId => {
+        if (playerId !== CONFIG.PLAYER_ID) {
+          const playerData = gameState.players[playerId];
+          const playerItem = document.createElement('div');
+          playerItem.className = 'player-item';
+          playerItem.innerHTML = `
+            <div class="player-color" style="background-color: ${playerData.color || '#00ff9d'};"></div>
+            <span>${playerData.username}</span>
+          `;
+          playersList.appendChild(playerItem);
+        }
+      });
+      
+      playerCount.textContent = Object.keys(gameState.players).length;
+    }
+
+    function sendMessage() {
+      const chatInput = document.getElementById('chatInput');
+      const message = chatInput.value.trim();
+      
+      if (message) {
+        socket.emit('chat_message', {
+          player_id: CONFIG.PLAYER_ID,
+          message: message
+        });
+        
+        chatInput.value = '';
+      }
+      
+      chatInput.blur();
+    }
+
+    function addChatMessage(username, message) {
+      const chatMessages = document.getElementById('chatMessages');
+      const messageElement = document.createElement('div');
+      messageElement.className = 'chat-message';
+      messageElement.innerHTML = `<strong>${username}:</strong> ${message}`;
+      
+      chatMessages.appendChild(messageElement);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    function hexToRgb(hex) {
+      const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+      return result ? {
+        r: parseInt(result[1], 16),
+        g: parseInt(result[2], 16),
+        b: parseInt(result[3], 16)
+      } : {r: 0, g: 255, b: 157};
+    }
+
+    // Handle chat input
+    document.getElementById('chatInput').addEventListener('keypress', function(e) {
+      if (e.key === 'Enter') {
+        sendMessage();
+      }
+    });
+  </script>
+</body>
+</html>

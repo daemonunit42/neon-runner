@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Particle Runner</title>
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+    <script src="https://cdn.babylonjs.com/gui/babylon.gui.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        body {
+            background: #0a0a16;
+            color: #fff;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        #header {
+            padding: 15px;
+            text-align: center;
+            background: rgba(10, 10, 22, 0.8);
+            border-bottom: 1px solid #ff6b35;
+            z-index: 10;
+            position: relative;
+        }
+        
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            background: linear-gradient(90deg, #ff6b35, #ff8e53, #ff6b35);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 0 10px rgba(255, 107, 53, 0.5);
+        }
+        
+        .subtitle {
+            font-size: 1.2rem;
+            color: #8a8ab5;
+            margin-bottom: 15px;
+        }
+        
+        #gameContainer {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        #renderCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            outline: none;
+        }
+        
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(20, 20, 40, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #ff6b35;
+            z-index: 10;
+        }
+        
+        #controls h3 {
+            margin-bottom: 10px;
+            color: #ff8e53;
+        }
+        
+        #controls ul {
+            list-style-type: none;
+        }
+        
+        #controls li {
+            margin-bottom: 5px;
+            display: flex;
+            align-items: center;
+        }
+        
+        .key {
+            display: inline-block;
+            background: #222244;
+            border: 1px solid #ff6b35;
+            border-radius: 5px;
+            padding: 3px 8px;
+            margin-right: 10px;
+            min-width: 40px;
+            text-align: center;
+            font-weight: bold;
+        }
+        
+        #loadingScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #0a0a16;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+        
+        .loader {
+            width: 60px;
+            height: 60px;
+            border: 5px solid rgba(255, 107, 53, 0.3);
+            border-radius: 50%;
+            border-top-color: #ff6b35;
+            animation: spin 1s ease-in-out infinite;
+            margin-bottom: 20px;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        #score {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(20, 20, 40, 0.7);
+            padding: 10px 20px;
+            border-radius: 10px;
+            border: 1px solid #ff6b35;
+            font-size: 1.5rem;
+            z-index: 10;
+        }
+        
+        #geminiChat {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 300px;
+            background: rgba(20, 20, 40, 0.7);
+            border-radius: 10px;
+            border: 1px solid #ff6b35;
+            padding: 15px;
+            z-index: 10;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        
+        #geminiChat h3 {
+            margin-bottom: 10px;
+            color: #ff8e53;
+        }
+        
+        #chatMessages {
+            font-size: 0.9rem;
+            color: #b8b8e0;
+        }
+    </style>
+</head>
+<body>
+    <div id="header">
+        <h1>NEON PARTICLE RUNNER</h1>
+        <div class="subtitle">Run through the neon cityscape with your particle-based avatar</div>
+    </div>
+    
+    <div id="gameContainer">
+        <canvas id="renderCanvas"></canvas>
+        
+        <div id="controls">
+            <h3>CONTROLS</h3>
+            <ul>
+                <li><span class="key">W</span> Move Forward</li>
+                <li><span class="key">A</span> Move Left</li>
+                <li><span class="key">S</span> Move Backward</li>
+                <li><span class="key">D</span> Move Right</li>
+                <li><span class="key">SPACE</span> Jump</li>
+                <li><span class="key">SHIFT</span> Run</li>
+            </ul>
+        </div>
+        
+        <div id="score">
+            SCORE: <span id="scoreValue">0</span>
+        </div>
+        
+        <div id="geminiChat">
+            <h3>GEMINI CHAT</h3>
+            <div id="chatMessages">
+                <div>Welcome to Neon Particle Runner!</div>
+                <div>Collect particles to increase your score.</div>
+                <div>Avoid obstacles to stay in the game.</div>
+            </div>
+        </div>
+        
+        <div id="loadingScreen">
+            <div class="loader"></div>
+            <div>Loading Neon World...</div>
+        </div>
+    </div>
+
+    <script>
+        // Wait for DOM to be fully loaded
+        document.addEventListener('DOMContentLoaded', function() {
+            // Get the canvas element
+            const canvas = document.getElementById('renderCanvas');
+            
+            // Create the Babylon.js engine
+            const engine = new BABYLON.Engine(canvas, true);
+            
+            // Create the scene
+            const createScene = function() {
+                // Create a basic scene
+                const scene = new BABYLON.Scene(engine);
+                scene.clearColor = new BABYLON.Color4(0.05, 0.05, 0.1, 1.0);
+                
+                // Create a camera
+                const camera = new BABYLON.ArcRotateCamera(
+                    "camera", 
+                    -Math.PI / 2, 
+                    Math.PI / 2.5, 
+                    15, 
+                    new BABYLON.Vector3(0, 3, 0), 
+                    scene
+                );
+                camera.attachControl(canvas, true);
+                
+                // Create a light
+                const light = new BABYLON.HemisphericLight(
+                    "light", 
+                    new BABYLON.Vector3(0, 1, 0), 
+                    scene
+                );
+                light.intensity = 0.7;
+                
+                // Create a directional light for shadows
+                const dirLight = new BABYLON.DirectionalLight(
+                    "dirLight", 
+                    new BABYLON.Vector3(0, -1, 1), 
+                    scene
+                );
+                dirLight.position = new BABYLON.Vector3(0, 10, 0);
+                dirLight.intensity = 0.5;
+                
+                // Create neon buildings
+                createNeonBuildings(scene);
+                
+                // Create particle-based human
+                const human = createParticleHuman(scene);
+                
+                // Create particle trail system
+                const trailSystem = createParticleTrail(scene, human);
+                
+                // Create collectible particles
+                createCollectibleParticles(scene);
+                
+                // Set up keyboard controls
+                setupKeyboardControls(scene, human, camera);
+                
+                // Set up game logic
+                setupGameLogic(scene, human);
+                
+                return scene;
+            };
+            
+            // Function to create neon buildings
+            function createNeonBuildings(scene) {
+                // Create ground
+                const ground = BABYLON.MeshBuilder.CreateGround(
+                    "ground", 
+                    {width: 100, height: 100}, 
+                    scene
+                );
+                const groundMaterial = new BABYLON.StandardMaterial("groundMaterial", scene);
+                groundMaterial.diffuseColor = new BABYLON.Color3(0.1, 0.1, 0.2);
+                groundMaterial.specularColor = new BABYLON.Color3(0.2, 0.2, 0.3);
+                ground.material = groundMaterial;
+                
+                // Create multiple buildings with neon colors
+                const buildingColors = [
+                    new BABYLON.Color3(1, 0.4, 0), // Orange
+                    new BABYLON.Color3(0.7, 0.7, 0.7), // Gray
+                    new BABYLON.Color3(0.2, 0.8, 1), // Cyan
+                    new BABYLON.Color3(1, 0.2, 0.5) // Pink
+                ];
+                
+                for (let i = 0; i < 20; i++) {
+                    const width = 2 + Math.random() * 4;
+                    const height = 3 + Math.random() * 10;
+                    const depth = 2 + Math.random() * 4;
+                    
+                    const building = BABYLON.MeshBuilder.CreateBox(
+                        `building${i}`, 
+                        {width, height, depth}, 
+                        scene
+                    );
+                    
+                    // Position buildings randomly
+                    building.position.x = -40 + Math.random() * 80;
+                    building.position.z = -40 + Math.random() * 80;
+                    building.position.y = height / 2;
+                    
+                    // Assign random neon color
+                    const material = new BABYLON.StandardMaterial(`buildingMat${i}`, scene);
+                    const colorIndex = Math.floor(Math.random() * buildingColors.length);
+                    material.diffuseColor = buildingColors[colorIndex];
+                    material.emissiveColor = buildingColors[colorIndex].scale(0.3);
+                    material.specularColor = new BABYLON.Color3(1, 1, 1);
+                    building.material = material;
+                    
+                    // Add glowing effect
+                    building.material.emissiveColor = buildingColors[colorIndex].scale(0.5);
+                }
+            }
+            
+            // Function to create particle-based human
+            function createParticleHuman(scene) {
+                // Create a simple humanoid shape using particles
+                const human = BABYLON.MeshBuilder.CreateSphere("human", {diameter: 1}, scene);
+                human.position.y = 1;
+                
+                // Create particle system for human body
+                const particleSystem = new BABYLON.ParticleSystem("humanParticles", 2000, scene);
+                particleSystem.particleTexture = new BABYLON.Texture("https://www.babylonjs.com/assets/Flare.png", scene);
+                particleSystem.emitter = human;
+                particleSystem.minEmitBox = new BABYLON.Vector3(-0.5, -1, -0.2);
+                particleSystem.maxEmitBox = new BABYLON.Vector3(0.5, 1, 0.2);
+                
+                // Colors
+                particleSystem.color1 = new BABYLON.Color4(1, 0.5, 0, 1.0); // Orange
+                particleSystem.color2 = new BABYLON.Color4(0.8, 0.8, 0.8, 1.0); // Gray
+                particleSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0.0);
+                
+                // Size
+                particleSystem.minSize = 0.1;
+                particleSystem.maxSize = 0.3;
+                
+                // Lifetime
+                particleSystem.minLifeTime = 0.3;
+                particleSystem.maxLifeTime = 1.0;
+                
+                // Emission rate
+                particleSystem.emitRate = 500;
+                
+                // Blend mode
+                particleSystem.blendMode = BABYLON.ParticleSystem.BLENDMODE_ONEONE;
+                
+                // Start the particle system
+                particleSystem.start();
+                
+                return human;
+            }
+            
+            // Function to create particle trail
+            function createParticleTrail(scene, emitter) {
+                // Create a particle system for the trail
+                const trailSystem = new BABYLON.ParticleSystem("trailParticles", 1000, scene);
+                trailSystem.particleTexture = new BABYLON.Texture("https://www.babylonjs.com/assets/Flare.png", scene);
+                trailSystem.emitter = emitter;
+                
+                // Colors - orange and gray
+                trailSystem.color1 = new BABYLON.Color4(1, 0.5, 0, 0.8);
+                trailSystem.color2 = new BABYLON.Color4(0.7, 0.7, 0.7, 0.6);
+                trailSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0.0);
+                
+                // Size
+                trailSystem.minSize = 0.05;
+                trailSystem.maxSize = 0.2;
+                
+                // Lifetime
+                trailSystem.minLifeTime = 0.5;
+                trailSystem.maxLifeTime = 1.5;
+                
+                // Emission rate
+                trailSystem.emitRate = 100;
+                
+                // Blend mode
+                trailSystem.blendMode = BABYLON.ParticleSystem.BLENDMODE_ADD;
+                
+                // Start the particle system
+                trailSystem.start();
+                
+                return trailSystem;
+            }
+            
+            // Function to create collectible particles
+            function createCollectibleParticles(scene) {
+                // Create multiple collectible particles
+                for (let i = 0; i < 50; i++) {
+                    const particle = BABYLON.MeshBuilder.CreateSphere(`collectible${i}`, {diameter: 0.5}, scene);
+                    
+                    // Position randomly
+                    particle.position.x = -40 + Math.random() * 80;
+                    particle.position.z = -40 + Math.random() * 80;
+                    particle.position.y = 1;
+                    
+                    // Create material with emissive color
+                    const material = new BABYLON.StandardMaterial(`collectibleMat${i}`, scene);
+                    material.emissiveColor = new BABYLON.Color3(
+                        0.5 + Math.random() * 0.5,
+                        0.2 + Math.random() * 0.3,
+                        Math.random() * 0.5
+                    );
+                    material.specularColor = new BABYLON.Color3(1, 1, 1);
+                    particle.material = material;
+                    
+                    // Add rotation animation
+                    scene.registerBeforeRender(function() {
+                        particle.rotation.y += 0.02;
+                        particle.rotation.x += 0.01;
+                    });
+                    
+                    // Store reference for collision detection
+                    particle.isCollectible = true;
+                }
+            }
+            
+            // Function to set up keyboard controls
+            function setupKeyboardControls(scene, human, camera) {
+                // Movement variables
+                const moveSpeed = 0.1;
+                const runMultiplier = 2.0;
+                const jumpForce = 0.5;
+                let isRunning = false;
+                let isJumping = false;
+                let verticalVelocity = 0;
+                const gravity = -0.02;
+                
+                // Keyboard input
+                const inputMap = {};
+                scene.actionManager = new BABYLON.ActionManager(scene);
+                
+                scene.actionManager.registerAction(
+                    new BABYLON.ExecuteCodeAction(
+                        BABYLON.ActionManager.OnKeyDownTrigger,
+                        function(evt) {
+                            inputMap[evt.sourceEvent.key] = evt.sourceEvent.type === "keydown";
+                        }
+                    )
+                );
+                
+                scene.actionManager.registerAction(
+                    new BABYLON.ExecuteCodeAction(
+                        BABYLON.ActionManager.OnKeyUpTrigger,
+                        function(evt) {
+                            inputMap[evt.sourceEvent.key] = evt.sourceEvent.type === "keydown";
+                        }
+                    )
+                );
+                
+                // Game loop for movement
+                scene.onBeforeRenderObservable.add(() => {
+                    // Running state
+                    isRunning = inputMap["Shift"] || false;
+                    
+                    // Movement speed
+                    const currentSpeed = isRunning ? moveSpeed * runMultiplier : moveSpeed;
+                    
+                    // Forward/backward movement (W/S)
+                    if (inputMap["w"] || inputMap["W"]) {
+                        human.position.z += currentSpeed;
+                    }
+                    if (inputMap["s"] || inputMap["S"]) {
+                        human.position.z -= currentSpeed;
+                    }
+                    
+                    // Left/right movement (A/D)
+                    if (inputMap["a"] || inputMap["A"]) {
+                        human.position.x -= currentSpeed;
+                    }
+                    if (inputMap["d"] || inputMap["D"]) {
+                        human.position.x += currentSpeed;
+                    }
+                    
+                    // Jumping (Space)
+                    if ((inputMap[" "] || inputMap["Space"]) && !isJumping) {
+                        verticalVelocity = jumpForce;
+                        isJumping = true;
+                    }
+                    
+                    // Apply gravity and jumping
+                    if (isJumping) {
+                        human.position.y += verticalVelocity;
+                        verticalVelocity += gravity;
+                        
+                        // Check if landed
+                        if (human.position.y <= 1) {
+                            human.position.y = 1;
+                            isJumping = false;
+                            verticalVelocity = 0;
+                        }
+                    }
+                    
+                    // Update camera to follow player
+                    camera.position.x = human.position.x;
+                    camera.position.z = human.position.z + 10;
+                    camera.position.y = human.position.y + 5;
+                    camera.setTarget(new BABYLON.Vector3(human.position.x, human.position.y + 2, human.position.z));
+                    
+                    // Boundary checks
+                    if (human.position.x < -45) human.position.x = -45;
+                    if (human.position.x > 45) human.position.x = 45;
+                    if (human.position.z < -45) human.position.z = -45;
+                    if (human.position.z > 45) human.position.z = 45;
+                });
+            }
+            
+            // Function to set up game logic
+            function setupGameLogic(scene, human) {
+                let score = 0;
+                const scoreElement = document.getElementById('scoreValue');
+                
+                // Check for collisions with collectibles
+                scene.onBeforeRenderObservable.add(() => {
+                    scene.meshes.forEach(mesh => {
+                        if (mesh.isCollectible && mesh.isEnabled()) {
+                            const distance = BABYLON.Vector3.Distance(human.position, mesh.position);
+                            
+                            if (distance < 1.5) {
+                                // Collect the particle
+                                mesh.setEnabled(false);
+                                
+                                // Increase score
+                                score += 10;
+                                scoreElement.textContent = score;
+                                
+                                // Add chat message (simulated Gemini API response)
+                                addChatMessage(`Collected a particle! Score: ${score}`);
+                                
+                                // Create a particle burst effect
+                                createCollectionEffect(scene, mesh.position);
+                            }
+                        }
+                    });
+                });
+            }
+            
+            // Function to create collection effect
+            function createCollectionEffect(scene, position) {
+                const burstSystem = new BABYLON.ParticleSystem("burstParticles", 100, scene);
+                burstSystem.particleTexture = new BABYLON.Texture("https://www.babylonjs.com/assets/Flare.png", scene);
+                
+                // Create an invisible emitter at the collection point
+                const emitter = BABYLON.MeshBuilder.CreateSphere("emitter", {diameter: 0.1}, scene);
+                emitter.position = position.clone();
+                emitter.isVisible = false;
+                burstSystem.emitter = emitter;
+                
+                // Colors
+                burstSystem.color1 = new BABYLON.Color4(1, 1, 0, 1.0); // Yellow
+                burstSystem.color2 = new BABYLON.Color4(1, 0.5, 0, 1.0); // Orange
+                burstSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0.0);
+                
+                // Size
+                burstSystem.minSize = 0.1;
+                burstSystem.maxSize = 0.3;
+                
+                // Lifetime
+                burstSystem.minLifeTime = 0.5;
+                burstSystem.maxLifeTime = 1.5;
+                
+                // Emission rate
+                burstSystem.emitRate = 100;
+                
+                // Burst only once
+                burstSystem.manualEmitCount = 50;
+                
+                // Blend mode
+                burstSystem.blendMode = BABYLON.ParticleSystem.BLENDMODE_ADD;
+                
+                // Start and dispose
+                burstSystem.start();
+                setTimeout(() => {
+                    burstSystem.stop();
+                    emitter.dispose();
+                }, 100);
+            }
+            
+            // Function to add chat message (simulated Gemini API)
+            function addChatMessage(message) {
+                const chatMessages = document.getElementById('chatMessages');
+                const messageElement = document.createElement('div');
+                messageElement.textContent = message;
+                chatMessages.appendChild(messageElement);
+                
+                // Scroll to bottom
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+                
+                // Limit number of messages
+                if (chatMessages.children.length > 10) {
+                    chatMessages.removeChild(chatMessages.children[0]);
+                }
+            }
+            
+            // Create the scene
+            const scene = createScene();
+            
+            // Hide loading screen when scene is ready
+            scene.executeWhenReady(function() {
+                document.getElementById('loadingScreen').style.display = 'none';
+            });
+            
+            // Render loop
+            engine.runRenderLoop(function() {
+                scene.render();
+            });
+            
+            // Handle window resize
+            window.addEventListener('resize', function() {
+                engine.resize();
+            });
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,1612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Parkour Run - Enhanced Game</title>
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/materialsLibrary/babylonjs.materials.min.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; height: 100vh; background: black; }
+        #renderCanvas { width: 100%; height: 100%; display: block; outline: none; }
+        #controls {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            background: rgba(0,0,0,0.7);
+            padding: 10px;
+            border-radius: 5px;
+            font-family: Arial, sans-serif;
+            z-index: 10;
+        }
+        #sizeControl {
+            margin-top: 5px;
+        }
+        #miniMap {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            width: 200px;
+            height: 200px;
+            background: rgba(0,0,0,0.7);
+            border: 2px solid #07ff07;
+            border-radius: 5px;
+            z-index: 10;
+        }
+        #miniMapCanvas {
+            width: 100%;
+            height: 100%;
+        }
+        #timer {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            font-size: 24px;
+            font-family: Arial, sans-serif;
+            background: rgba(0,0,0,0.7);
+            padding: 5px 15px;
+            border-radius: 5px;
+            z-index: 10;
+        }
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 36px;
+            font-family: Arial, sans-serif;
+            background: rgba(0,0,0,0.9);
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 20;
+            display: none;
+        }
+        #teamInfo {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            color: white;
+            background: rgba(0,0,0,0.7);
+            padding: 10px;
+            border-radius: 5px;
+            font-family: Arial, sans-serif;
+            z-index: 10;
+        }
+        #botMessages {
+            position: absolute;
+            bottom: 10px;
+            right: 10px;
+            color: white;
+            background: rgba(0,0,0,0.7);
+            padding: 10px;
+            border-radius: 5px;
+            font-family: Arial, sans-serif;
+            z-index: 10;
+            max-width: 300px;
+        }
+    </style>
+</head>
+<body>
+    <div id="controls">
+        <h3>Controls</h3>
+        <p>WASD: Move | SPACE: Jump | SHIFT: Run | Mouse: Look around</p>
+        <div id="sizeControl">
+            <label for="sizeSlider">Character Size:</label>
+            <input type="range" id="sizeSlider" min="1" max="5" step="0.5" value="2">
+        </div>
+    </div>
+    <div id="timer">03:00</div>
+    <div id="miniMap">
+        <canvas id="miniMapCanvas"></canvas>
+    </div>
+    <div id="teamInfo">
+        <div>Blue Team: <span id="blueCount">1</span></div>
+        <div>Red Team: <span id="redCount">1</span></div>
+    </div>
+    <div id="botMessages">
+        <h4>Bot Messages</h4>
+        <div id="messages"></div>
+    </div>
+    <div id="gameOver">
+        <h2>Game Over!</h2>
+        <p id="winnerText"></p>
+        <button id="restartButton">Restart Game</button>
+    </div>
+    <canvas id="renderCanvas"></canvas>
+    <script>
+        // Game Configuration
+        const GAME_CONFIG = {
+            character: {
+                minSize: 1,
+                maxSize: 5,
+                defaultSize: 2,
+                moveSpeed: 0.2,
+                runMultiplier: 2,
+                jumpForce: 0.5,
+                gravity: -0.02
+            },
+            bot: {
+                moveSpeed: 0.3, // Increased speed for more aggression
+                runMultiplier: 2.5, // Increased run speed
+                jumpForce: 0.7, // Increased jump force
+                detectionRange: 50,
+                attackRange: 3,
+                infectionTime: 3000 // 3 seconds to convert player
+            },
+            map: {
+                size: 1000,
+                buildingCount: 50,
+                minBuildingHeight: 20,
+                maxBuildingHeight: 80
+            },
+            game: {
+                duration: 180, // 3 minutes in seconds
+                teamColors: {
+                    blue: new BABYLON.Color3(0, 0, 1),
+                    red: new BABYLON.Color3(1, 0, 0)
+                }
+            }
+        };
+
+        // Game state
+        let gameState = {
+            timeLeft: GAME_CONFIG.game.duration,
+            gameActive: true,
+            blueTeam: 1,
+            redTeam: 1,
+            players: {},
+            bots: []
+        };
+
+        // Utility to get random color excluding red
+        function getRandomColor() {
+            let r, g, b;
+            do {
+                r = Math.random();
+                g = Math.random();
+                b = Math.random();
+            } while (r > 0.7 && g < 0.3 && b < 0.3);
+            return new BABYLON.Color4(r, g, b, 1);
+        }
+
+        // Mini-map system
+        class MiniMap {
+            constructor(scene, character, mapSize) {
+                this.scene = scene;
+                this.character = character;
+                this.mapSize = mapSize;
+                this.canvas = document.getElementById('miniMapCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.canvas.width = 200;
+                this.canvas.height = 200;
+                
+                // Store building positions for mini-map
+                this.buildingPositions = [];
+                
+                this.update();
+            }
+            
+            update() {
+                // Clear the canvas
+                this.ctx.fillStyle = 'rgba(0, 20, 0, 0.8)';
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                // Draw roads
+                this.ctx.strokeStyle = '#00ff00';
+                this.ctx.lineWidth = 2;
+                
+                // Horizontal roads
+                this.ctx.beginPath();
+                this.ctx.moveTo(0, this.canvas.height/2 - 12);
+                this.ctx.lineTo(this.canvas.width, this.canvas.height/2 - 12);
+                this.ctx.stroke();
+                
+                this.ctx.beginPath();
+                this.ctx.moveTo(0, this.canvas.height/2 + 12);
+                this.ctx.lineTo(this.canvas.width, this.canvas.height/2 + 12);
+                this.ctx.stroke();
+                
+                // Vertical roads
+                this.ctx.beginPath();
+                this.ctx.moveTo(this.canvas.width/2 - 12, 0);
+                this.ctx.lineTo(this.canvas.width/2 - 12, this.canvas.height);
+                this.ctx.stroke();
+                
+                this.ctx.beginPath();
+                this.ctx.moveTo(this.canvas.width/2 + 12, 0);
+                this.ctx.lineTo(this.canvas.width/2 + 12, this.canvas.height);
+                this.ctx.stroke();
+                
+                // Draw buildings
+                this.ctx.fillStyle = '#333333';
+                this.buildingPositions.forEach(building => {
+                    const x = (building.x / this.mapSize) * this.canvas.width + this.canvas.width/2;
+                    const z = (building.z / this.mapSize) * this.canvas.height + this.canvas.height/2;
+                    const size = Math.max(2, building.size / 10);
+                    
+                    this.ctx.fillRect(x - size/2, z - size/2, size, size);
+                });
+                
+                // Draw character position
+                const charX = (this.character.position.x / this.mapSize) * this.canvas.width + this.canvas.width/2;
+                const charZ = (this.character.position.z / this.mapSize) * this.canvas.height + this.canvas.height/2;
+                
+                this.ctx.fillStyle = '#00ffff';
+                this.ctx.beginPath();
+                this.ctx.arc(charX, charZ, 4, 0, Math.PI * 2);
+                this.ctx.fill();
+                
+                // Draw character direction
+                const dirX = Math.sin(this.character.rotation.y) * 8;
+                const dirZ = Math.cos(this.character.rotation.y) * 8;
+                
+                this.ctx.strokeStyle = '#ffffff';
+                this.ctx.lineWidth = 2;
+                this.ctx.beginPath();
+                this.ctx.moveTo(charX, charZ);
+                this.ctx.lineTo(charX + dirX, charZ + dirZ);
+                this.ctx.stroke();
+                
+                // Draw center (fountain)
+                this.ctx.fillStyle = '#00aaff';
+                this.ctx.beginPath();
+                this.ctx.arc(this.canvas.width/2, this.canvas.height/2, 3, 0, Math.PI * 2);
+                this.ctx.fill();
+                
+                // Draw bots
+                gameState.bots.forEach(bot => {
+                    const botX = (bot.container.position.x / this.mapSize) * this.canvas.width + this.canvas.width/2;
+                    const botZ = (bot.container.position.z / this.mapSize) * this.canvas.height + this.canvas.height/2;
+                    
+                    this.ctx.fillStyle = '#ff0000';
+                    this.ctx.beginPath();
+                    this.ctx.arc(botX, botZ, 3, 0, Math.PI * 2);
+                    this.ctx.fill();
+                });
+            }
+            
+            addBuilding(x, z, size) {
+                this.buildingPositions.push({x, z, size});
+            }
+        }
+
+        // Bot AI system
+        class BotAI {
+            constructor(scene, ground, humanContainer) {
+                this.scene = scene;
+                this.ground = ground;
+                this.player = humanContainer;
+                this.container = new BABYLON.TransformNode("botContainer", scene);
+                this.container.position.set(-50, 10, -50); // Start away from player
+                
+                this.moveSpeed = GAME_CONFIG.bot.moveSpeed;
+                this.runMultiplier = GAME_CONFIG.bot.runMultiplier;
+                this.jumpForce = GAME_CONFIG.bot.jumpForce;
+                this.detectionRange = GAME_CONFIG.bot.detectionRange;
+                this.attackRange = GAME_CONFIG.bot.attackRange;
+                
+                this.verticalVelocity = 0;
+                this.isJumping = false;
+                this.animationTime = 0;
+                this.currentState = "idle";
+                this.lastMessageTime = 0;
+                this.messageCooldown = 5000; // 5 seconds between messages
+                
+                // Create bot character with red particles
+                this.createBotCharacter();
+                
+                // Add to game state
+                gameState.bots.push(this);
+                gameState.redTeam++;
+                updateTeamCounts();
+            }
+            
+            createBotCharacter() {
+                // Invisible meshes for structure and emitters
+                const head = BABYLON.MeshBuilder.CreateSphere("botHead", {diameter: 0.6}, this.scene);
+                head.position.y = 2.0; head.isVisible = false; head.parent = this.container;
+                
+                const torso = BABYLON.MeshBuilder.CreateCylinder("botTorso", {height: 1.2, diameter: 0.7}, this.scene);
+                torso.position.y = 1.2; torso.isVisible = false; torso.parent = this.container;
+                
+                const leftArmUpper = BABYLON.MeshBuilder.CreateCylinder("botLeftArmUpper", {height: 0.6, diameter: 0.25}, this.scene);
+                leftArmUpper.position.set(-0.4, 1.5, 0); leftArmUpper.isVisible = false; leftArmUpper.parent = this.container;
+                
+                const leftArmLower = BABYLON.MeshBuilder.CreateCylinder("botLeftArmLower", {height: 0.6, diameter: 0.25}, this.scene);
+                leftArmLower.position.set(0, -0.6, 0); leftArmLower.isVisible = false; leftArmLower.parent = leftArmUpper;
+                
+                const leftHand = BABYLON.MeshBuilder.CreateSphere("botLeftHand", {diameter: 0.3}, this.scene);
+                leftHand.position.set(0, -0.3, 0); leftHand.isVisible = false; leftHand.parent = leftArmLower;
+                
+                const rightArmUpper = BABYLON.MeshBuilder.CreateCylinder("botRightArmUpper", {height: 0.6, diameter: 0.25}, this.scene);
+                rightArmUpper.position.set(0.4, 1.5, 0); rightArmUpper.isVisible = false; rightArmUpper.parent = this.container;
+                
+                const rightArmLower = BABYLON.MeshBuilder.CreateCylinder("botRightArmLower", {height: 0.6, diameter: 0.25}, this.scene);
+                rightArmLower.position.set(0, -0.6, 0); rightArmLower.isVisible = false; rightArmLower.parent = rightArmUpper;
+                
+                const rightHand = BABYLON.MeshBuilder.CreateSphere("botRightHand", {diameter: 0.3}, this.scene);
+                rightHand.position.set(0, -0.3, 0); rightHand.isVisible = false; rightHand.parent = rightArmLower;
+                
+                const leftLegUpper = BABYLON.MeshBuilder.CreateCylinder("botLeftLegUpper", {height: 0.8, diameter: 0.3}, this.scene);
+                leftLegUpper.position.set(-0.2, 0.6, 0); leftLegUpper.isVisible = false; leftLegUpper.parent = this.container;
+                
+                const leftLegLower = BABYLON.MeshBuilder.CreateCylinder("botLeftLegLower", {height: 0.8, diameter: 0.3}, this.scene);
+                leftLegLower.position.set(0, -0.8, 0); leftLegLower.isVisible = false; leftLegLower.parent = leftLegUpper;
+                
+                const leftFoot = BABYLON.MeshBuilder.CreateBox("botLeftFoot", {height: 0.2, width: 0.3, depth: 0.5}, this.scene);
+                leftFoot.position.set(0, -0.4, 0.1); leftFoot.isVisible = false; leftFoot.parent = leftLegLower;
+                
+                const rightLegUpper = BABYLON.MeshBuilder.CreateCylinder("botRightLegUpper", {height: 0.8, diameter: 0.3}, this.scene);
+                rightLegUpper.position.set(0.2, 0.6, 0); rightLegUpper.isVisible = false; rightLegUpper.parent = this.container;
+                
+                const rightLegLower = BABYLON.MeshBuilder.CreateCylinder("botRightLegLower", {height: 0.8, diameter: 0.3}, this.scene);
+                rightLegLower.position.set(0, -0.8, 0); rightLegLower.isVisible = false; rightLegLower.parent = rightLegUpper;
+                
+                const rightFoot = BABYLON.MeshBuilder.CreateBox("botRightFoot", {height: 0.2, width: 0.3, depth: 0.5}, this.scene);
+                rightFoot.position.set(0, -0.4, 0.1); rightFoot.isVisible = false; rightFoot.parent = rightLegLower;
+                
+                // Function to create particle system for a part with red particles
+                function createBotBodyParticles(emitter, minBox, maxBox, capacity = 500) {
+                    const particleSystem = new BABYLON.ParticleSystem(emitter.name + "Particles", capacity, this.scene);
+                    particleSystem.emitter = emitter;
+                    particleSystem.particleTexture = new BABYLON.Texture("https://www.babylonjs-playground.com/textures/flare.png", this.scene);
+                    particleSystem.minEmitBox = minBox;
+                    particleSystem.maxEmitBox = maxBox;
+                    particleSystem.color1 = new BABYLON.Color4(1, 0, 0, 1.0); // Red
+                    particleSystem.color2 = new BABYLON.Color4(0.8, 0.2, 0.2, 1.0); // Darker red
+                    particleSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0.0);
+                    particleSystem.minSize = 0.05;
+                    particleSystem.maxSize = 0.15;
+                    particleSystem.minLifeTime = 0.5;
+                    particleSystem.maxLifeTime = 2.0;
+                    particleSystem.emitRate = capacity / 2;
+                    particleSystem.blendMode = BABYLON.ParticleSystem.BLENDMODE_ONEONE;
+                    particleSystem.minEmitPower = 0;
+                    particleSystem.maxEmitPower = 0.1;
+                    particleSystem.updateSpeed = 0.02;
+                    particleSystem.start();
+                    return particleSystem;
+                }
+                
+                // Create particles for each part
+                createBotBodyParticles.call(this, head, new BABYLON.Vector3(-0.3, -0.3, -0.3), new BABYLON.Vector3(0.3, 0.3, 0.3), 300);
+                createBotBodyParticles.call(this, torso, new BABYLON.Vector3(-0.35, -0.6, -0.35), new BABYLON.Vector3(0.35, 0.6, 0.35), 800);
+                createBotBodyParticles.call(this, leftArmUpper, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+                createBotBodyParticles.call(this, leftArmLower, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+                createBotBodyParticles.call(this, leftHand, new BABYLON.Vector3(-0.15, -0.15, -0.15), new BABYLON.Vector3(0.15, 0.15, 0.15), 100);
+                createBotBodyParticles.call(this, rightArmUpper, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+                createBotBodyParticles.call(this, rightArmLower, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+                createBotBodyParticles.call(this, rightHand, new BABYLON.Vector3(-0.15, -0.15, -0.15), new BABYLON.Vector3(0.15, 0.15, 0.15), 100);
+                createBotBodyParticles.call(this, leftLegUpper, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+                createBotBodyParticles.call(this, leftLegLower, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+                createBotBodyParticles.call(this, leftFoot, new BABYLON.Vector3(-0.15, -0.1, -0.25), new BABYLON.Vector3(0.15, 0.1, 0.25), 150);
+                createBotBodyParticles.call(this, rightLegUpper, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+                createBotBodyParticles.call(this, rightLegLower, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+                createBotBodyParticles.call(this, rightFoot, new BABYLON.Vector3(-0.15, -0.1, -0.25), new BABYLON.Vector3(0.15, 0.1, 0.25), 150);
+                
+                // Trail particle system with red particles
+                const trailSystem = new BABYLON.ParticleSystem("botTrailParticles", 2000, this.scene);
+                trailSystem.emitter = this.container;
+                trailSystem.particleTexture = new BABYLON.Texture("https://www.babylonjs-playground.com/textures/flare.png", this.scene);
+                trailSystem.minEmitBox = new BABYLON.Vector3(-0.5, 0, -0.5);
+                trailSystem.maxEmitBox = new BABYLON.Vector3(0.5, 2, 0.5);
+                trailSystem.color1 = new BABYLON.Color4(1, 0, 0, 0.8); // Bright red
+                trailSystem.color2 = new BABYLON.Color4(0.8, 0.1, 0.1, 0.6); // Darker red
+                trailSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0.0);
+                trailSystem.minSize = 0.05;
+                trailSystem.maxSize = 0.2;
+                trailSystem.minLifeTime = 1;
+                trailSystem.maxLifeTime = 3;
+                trailSystem.emitRate = 200;
+                trailSystem.blendMode = BABYLON.ParticleSystem.BLENDMODE_ADD;
+                trailSystem.minEmitPower = 0.5;
+                trailSystem.maxEmitPower = 1;
+                trailSystem.start();
+                
+                this.trailSystem = trailSystem;
+            }
+            
+            update() {
+                if (!gameState.gameActive) return;
+                
+                this.animationTime += this.scene.getEngine().getDeltaTime() / 1000;
+                
+                // Calculate distance to player
+                const distanceToPlayer = BABYLON.Vector3.Distance(this.container.position, this.player.position);
+                
+                let speed = this.moveSpeed;
+                let isMoving = false;
+                let shouldJump = false;
+                
+                // Aggressive behavior - always run when player is in detection range
+                if (distanceToPlayer < this.detectionRange) {
+                    speed *= this.runMultiplier;
+                    
+                    // Random chance to jump when close to player
+                    if (distanceToPlayer < 10 && Math.random() > 0.7) {
+                        shouldJump = true;
+                    }
+                }
+                
+                // Move towards player
+                let direction = this.player.position.subtract(this.container.position);
+                direction.y = 0; // Ignore height difference
+                direction = direction.normalize();
+                
+                let velocity = direction.scale(speed);
+                
+                if (velocity.length() > 0) {
+                    velocity = velocity.normalize().scale(speed);
+                    this.container.position.addInPlace(velocity);
+                    this.container.rotation.y = Math.atan2(velocity.x, velocity.z);
+                    isMoving = true;
+                }
+                
+                // Jumping and gravity
+                if ((shouldJump || this.canClimb()) && !this.isJumping) {
+                    this.verticalVelocity = this.jumpForce;
+                    this.isJumping = true;
+                }
+                
+                // Apply gravity
+                if (this.isJumping || this.container.position.y > this.ground.position.y + 1) {
+                    this.container.position.y += this.verticalVelocity;
+                    this.verticalVelocity += GAME_CONFIG.character.gravity;
+                    
+                    // Check if bot has hit the ground
+                    if (this.container.position.y <= this.ground.position.y + 1) {
+                        this.container.position.y = this.ground.position.y + 1;
+                        this.isJumping = false;
+                        this.verticalVelocity = 0;
+                    }
+                }
+                
+                // State
+                if (this.isJumping) {
+                    this.currentState = "jump";
+                } else if (isMoving) {
+                    this.currentState = "run";
+                } else {
+                    this.currentState = "idle";
+                }
+                
+                // Update trail emit rate based on state
+                if (this.currentState === "run") {
+                    this.trailSystem.emitRate = 1000;
+                    this.trailSystem.minEmitPower = 2;
+                    this.trailSystem.maxEmitPower = 4;
+                } else if (this.currentState === "walk") {
+                    this.trailSystem.emitRate = 200;
+                    this.trailSystem.minEmitPower = 0.5;
+                    this.trailSystem.maxEmitPower = 1;
+                } else {
+                    this.trailSystem.emitRate = 50;
+                    this.trailSystem.minEmitPower = 0.1;
+                    this.trailSystem.maxEmitPower = 0.5;
+                }
+                
+                // Animation
+                let animSpeed = 2; // Faster animation for aggressive bot
+                let armSwing = Math.PI / 3;
+                let legSwing = Math.PI / 3;
+                let elbowBend = Math.PI / 6;
+                let kneeBend = Math.PI / 6;
+                
+                if (this.currentState === "jump") {
+                    armSwing = Math.PI / 4;
+                    legSwing = Math.PI / 4;
+                    elbowBend = Math.PI / 4;
+                    kneeBend = Math.PI / 4;
+                } else if (this.currentState === "idle") {
+                    armSwing = Math.PI / 16;
+                    legSwing = 0;
+                    elbowBend = 0;
+                    kneeBend = 0;
+                }
+                
+                const phase = Math.sin(this.animationTime * Math.PI * 2 * animSpeed);
+                const oppositePhase = -phase;
+                
+                // Get body parts by name
+                const leftArmUpper = this.scene.getMeshByName("botLeftArmUpper");
+                const rightArmUpper = this.scene.getMeshByName("botRightArmUpper");
+                const leftArmLower = this.scene.getMeshByName("botLeftArmLower");
+                const rightArmLower = this.scene.getMeshByName("botRightArmLower");
+                const leftLegUpper = this.scene.getMeshByName("botLeftLegUpper");
+                const rightLegUpper = this.scene.getMeshByName("botRightLegUpper");
+                const leftLegLower = this.scene.getMeshByName("botLeftLegLower");
+                const rightLegLower = this.scene.getMeshByName("botRightLegLower");
+                
+                if (leftArmUpper && rightArmUpper && leftArmLower && rightArmLower && 
+                    leftLegUpper && rightLegUpper && leftLegLower && rightLegLower) {
+                    leftArmUpper.rotation.x = phase * armSwing;
+                    rightArmUpper.rotation.x = oppositePhase * armSwing;
+                    leftArmLower.rotation.x = Math.max(0, phase) * elbowBend;
+                    rightArmLower.rotation.x = Math.max(0, oppositePhase) * elbowBend;
+                    
+                    leftLegUpper.rotation.x = oppositePhase * legSwing;
+                    rightLegUpper.rotation.x = phase * legSwing;
+                    leftLegLower.rotation.x = Math.max(0, oppositePhase) * kneeBend;
+                    rightLegLower.rotation.x = Math.max(0, phase) * kneeBend;
+                }
+                
+                // Check for player infection
+                if (distanceToPlayer < this.attackRange) {
+                    this.infectPlayer();
+                }
+                
+                // Show messages occasionally
+                const currentTime = Date.now();
+                if (currentTime - this.lastMessageTime > this.messageCooldown && Math.random() > 0.7) {
+                    this.showRandomMessage();
+                    this.lastMessageTime = currentTime;
+                }
+            }
+            
+            canClimb() {
+                // Check if bot is near a building and can climb
+                const botPosition = this.container.position;
+                const buildings = this.scene.meshes.filter(mesh => mesh.name === "building");
+                
+                for (const building of buildings) {
+                    const distance = BABYLON.Vector3.Distance(botPosition, building.position);
+                    const buildingHeight = building.scaling.y * 10; // Approximate height
+                    
+                    // If bot is close to a building and not too high up, it can climb
+                    if (distance < 10 && botPosition.y < buildingHeight + 5) {
+                        return true;
+                    }
+                }
+                
+                return false;
+            }
+            
+            infectPlayer() {
+                // Check if player is not already infected
+                if (gameState.players[playerId] && gameState.players[playerId].team !== 'red') {
+                    gameState.players[playerId].team = 'red';
+                    gameState.players[playerId].infectionProgress = 0;
+                    gameState.players[playerId].infectionStart = Date.now();
+                    
+                    // Update team counts
+                    gameState.blueTeam--;
+                    gameState.redTeam++;
+                    updateTeamCounts();
+                    
+                    // Show infection message
+                    this.showMessage("You're turning red! Joining the red team!");
+                }
+            }
+            
+            showRandomMessage() {
+                const messages = [
+                    "I'm coming for you!",
+                    "You can't escape!",
+                    "Red team will win!",
+                    "Join us!",
+                    "Resistance is futile!",
+                    "I see you!",
+                    "Gotcha!",
+                    "You're mine now!",
+                    "The infection spreads!",
+                    "Red takeover!"
+                ];
+                
+                const randomMessage = messages[Math.floor(Math.random() * messages.length)];
+                this.showMessage(randomMessage);
+            }
+            
+            showMessage(message) {
+                const messagesDiv = document.getElementById('messages');
+                const messageElement = document.createElement('div');
+                messageElement.textContent = `Bot: ${message}`;
+                messageElement.style.marginBottom = '5px';
+                messagesDiv.appendChild(messageElement);
+                
+                // Limit to 5 messages
+                while (messagesDiv.children.length > 5) {
+                    messagesDiv.removeChild(messagesDiv.firstChild);
+                }
+                
+                // Auto-scroll to bottom
+                messagesDiv.scrollTop = messagesDiv.scrollHeight;
+            }
+        }
+
+        // Map Module
+        const createMap = (scene, miniMap) => {
+            scene.clearColor = new BABYLON.Color3(0, 0, 0);
+
+            // Create a larger ground
+            const ground = BABYLON.MeshBuilder.CreateGround("ground", { 
+                width: GAME_CONFIG.map.size, 
+                height: GAME_CONFIG.map.size, 
+                subdivisions: 100 
+            }, scene);
+            
+            const groundMat = new BABYLON.GridMaterial("groundMat", scene);
+            groundMat.mainColor = new BABYLON.Color3(0.05, 0.05, 0.05);
+            groundMat.lineColor = new BABYLON.Color3(0, 0.3, 0.1);
+            groundMat.gridRatio = 5;
+            groundMat.opacity = 0.95;
+            ground.material = groundMat;
+
+            const light = new BABYLON.HemisphericLight("light", new BABYLON.Vector3(0, 1, 0), scene);
+            light.intensity = 0.5;
+
+            const glow = new BABYLON.GlowLayer("glow", scene);
+            glow.intensity = 2.0;
+
+            const buildingMat = new BABYLON.StandardMaterial("buildingMat", scene);
+            buildingMat.diffuseColor = new BABYLON.Color3(0.1, 0.1, 0.1);
+            buildingMat.specularColor = new BABYLON.Color3(0, 0, 0);
+            buildingMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
+
+            const windowMat = new BABYLON.StandardMaterial("windowMat", scene);
+            windowMat.emissiveColor = new BABYLON.Color3(0.8, 0.8, 0.2);
+
+            const ventMat = new BABYLON.StandardMaterial("ventMat", scene);
+            ventMat.diffuseColor = new BABYLON.Color3(0.3, 0.3, 0.3);
+
+            const roofMat = new BABYLON.StandardMaterial("roofMat", scene);
+            roofMat.diffuseColor = new BABYLON.Color3(0.2, 0.2, 0.2);
+
+            const bridgeMat = new BABYLON.StandardMaterial("bridgeMat", scene);
+            bridgeMat.diffuseColor = new BABYLON.Color3(0.1, 0.1, 0.1);
+            bridgeMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
+
+            const fountainMat = new BABYLON.StandardMaterial("fountainMat", scene);
+            fountainMat.diffuseColor = new BABYLON.Color3(0.5, 0.5, 0.5);
+            fountainMat.emissiveColor = new BABYLON.Color3(0, 0.5, 0.5);
+
+            const towerMat = new BABYLON.StandardMaterial("towerMat", scene);
+            towerMat.diffuseColor = new BABYLON.Color3(0.8, 0.2, 0.2);
+            towerMat.emissiveColor = new BABYLON.Color3(0.5, 0, 0);
+
+            const neonColors = [
+                new BABYLON.Color4(1, 0.2, 0.8, 1),
+                new BABYLON.Color4(0.2, 0.8, 1, 1),
+                new BABYLON.Color4(1, 0.5, 0.2, 1),
+                new BABYLON.Color4(0.5, 1, 0.2, 1)
+            ];
+
+            function createBuilding(x, z, height, width = 15, depth = 15) {
+                const box = BABYLON.MeshBuilder.CreateBox("building", {height, width, depth}, scene);
+                box.position.set(x, height / 2, z);
+                box.material = buildingMat;
+                box.checkCollisions = true; // Enable collisions for solid buildings
+                box.enableEdgesRendering();
+                box.edgesWidth = 3.0;
+                box.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+                // Add to mini-map
+                if (miniMap) {
+                    miniMap.addBuilding(x, z, Math.max(width, depth));
+                }
+
+                if (Math.random() > 0.3) {
+                    const numWindows = Math.floor(Math.random() * 5) + 1;
+                    for (let i = 0; i < numWindows; i++) {
+                        const window = BABYLON.MeshBuilder.CreateBox("window", {width: 3, height: 3, depth: 0.1}, scene);
+                        window.position.set(
+                            x + (Math.random() - 0.5) * (width - 3),
+                            Math.random() * (height - 5) + 2.5,
+                            z + depth / 2 + 0.05
+                        );
+                        window.material = windowMat;
+                        window.enableEdgesRendering();
+                        window.edgesWidth = 2.0;
+                        window.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+                    }
+                }
+
+                if (Math.random() > 0.5) {
+                    const vent = BABYLON.MeshBuilder.CreateBox("vent", {width: 2, height: 0.8, depth: 0.5}, scene);
+                    vent.position.set(
+                        x + (Math.random() - 0.5) * (width - 2),
+                        Math.random() * (height - 3) + 1.5,
+                        z + depth / 2 + 0.25
+                    );
+                    vent.material = ventMat;
+                    vent.enableEdgesRendering();
+                    vent.edgesWidth = 2.0;
+                    vent.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+                }
+
+                if (Math.random() > 0.4) {
+                    const roof = BABYLON.MeshBuilder.CreateBox("roof", {height: 2, width: width + 2, depth: depth + 2}, scene);
+                    roof.position.set(x, height + 1, z);
+                    roof.material = roofMat;
+                    roof.checkCollisions = true; // Enable collisions for roof
+                    roof.enableEdgesRendering();
+                    roof.edgesWidth = 2.0;
+                    roof.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+                    if (Math.random() > 0.6) {
+                        const rod = BABYLON.MeshBuilder.CreateCylinder("rod", {height: 3, diameter: 0.3}, scene);
+                        rod.position.set(x, height + 2.5, z);
+                        rod.material = buildingMat;
+                        rod.enableEdgesRendering();
+                        rod.edgesWidth = 2.0;
+                        rod.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+                        const bulb = BABYLON.MeshBuilder.CreateSphere("bulb", {diameter: 0.5}, scene);
+                        bulb.position.set(x, height + 3.5, z);
+                        bulb.material = windowMat;
+                        scene.registerBeforeRender(() => {
+                            const blinkFactor = 0.5 + 0.5 * Math.sin(Date.now() / 500);
+                            bulb.material.emissiveColor = new BABYLON.Color3(0.8, 0.8, 0.2 * blinkFactor);
+                        });
+                    }
+                }
+
+                const sides = [
+                    {x: x - width / 2 - 0.1, z: z, rotation: 0},
+                    {x: x + width / 2 + 0.1, z: z, rotation: Math.PI},
+                    {x: x, z: z - depth / 2 - 0.1, rotation: Math.PI / 2},
+                    {x: x, z: z + depth / 2 + 0.1, rotation: -Math.PI / 2}
+                ];
+                if (Math.random() > 0.3) {
+                    const side = sides[Math.floor(Math.random() * sides.length)];
+                    const billboardMat = new BABYLON.StandardMaterial("billboardMat", scene);
+                    billboardMat.emissiveColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+                    const billboard = BABYLON.MeshBuilder.CreatePlane("billboard", {width: width * 0.8, height: 5}, scene);
+                    billboard.position.set(side.x, height * 0.7, side.z);
+                    billboard.rotation.y = side.rotation;
+                    billboard.material = billboardMat;
+                    billboard.enableEdgesRendering();
+                    billboard.edgesWidth = 2.0;
+                    billboard.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+                }
+
+                return box;
+            }
+
+            // Create buildings with more variety
+            const positions = [];
+            const numBuildings = GAME_CONFIG.map.buildingCount;
+            for (let i = 0; i < numBuildings; i++) {
+                const x = (Math.random() - 0.5) * (GAME_CONFIG.map.size - 100);
+                const z = (Math.random() - 0.5) * (GAME_CONFIG.map.size - 100);
+                const h = GAME_CONFIG.map.minBuildingHeight + Math.random() * 
+                          (GAME_CONFIG.map.maxBuildingHeight - GAME_CONFIG.map.minBuildingHeight);
+                const width = 12 + Math.random() * 15;
+                const depth = 12 + Math.random() * 15;
+                positions.push([x, z, h, width, depth]);
+            }
+
+            positions.forEach(([x, z, h, w, d]) => createBuilding(x, z, h, w, d));
+
+            // Create roads
+            const roadMat = new BABYLON.GridMaterial("roadMat", scene);
+            roadMat.mainColor = new BABYLON.Color3(0, 0, 0);
+            roadMat.lineColor = new BABYLON.Color3(0, 1, 0.3);
+            roadMat.gridRatio = 2;
+            roadMat.opacity = 0.95;
+
+            const roadWidth = 60;
+            const roadLength = GAME_CONFIG.map.size - 100;
+            const roads = [
+                {x: 0, z: roadWidth / 2, width: roadLength, height: roadWidth},
+                {x: 0, z: -roadWidth / 2, width: roadLength, height: roadWidth},
+                {x: roadWidth / 2, z: 0, width: roadWidth, height: roadLength},
+                {x: -roadWidth / 2, z: 0, width: roadWidth, height: roadLength}
+            ];
+
+            roads.forEach(({x, z, width, height}) => {
+                const road = BABYLON.MeshBuilder.CreateGround("road", {width, height, subdivisions: 50}, scene);
+                road.position.set(x, 0.01, z);
+                road.material = roadMat;
+                road.enableEdgesRendering();
+                road.edgesWidth = 2.0;
+                road.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+            });
+
+            // Create fountain in the center
+            const fountainBase = BABYLON.MeshBuilder.CreateCylinder("fountainBase", {height: 4, diameter: 20}, scene);
+            fountainBase.position.set(0, 2, 0);
+            fountainBase.material = fountainMat;
+            fountainBase.enableEdgesRendering();
+            fountainBase.edgesWidth = 2.0;
+            fountainBase.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+            const waterBase = BABYLON.MeshBuilder.CreateGround("waterBase", {width: 15, height: 15}, scene);
+            waterBase.position.set(0, 3.5, 0);
+            waterBase.material = fountainMat;
+
+            const particleSystem = new BABYLON.ParticleSystem("waterParticles", 5000, scene);
+            particleSystem.particleTexture = new BABYLON.Texture("https://www.babylonjs-playground.com/textures/flare.png", scene);
+            particleSystem.emitter = new BABYLON.Vector3(0, 3, 0);
+            particleSystem.minEmitBox = new BABYLON.Vector3(-6, 0, -6);
+            particleSystem.maxEmitBox = new BABYLON.Vector3(6, 0, 6);
+            particleSystem.color1 = new BABYLON.Color4(0, 0.5, 0.8, 0.8);
+            particleSystem.color2 = new BABYLON.Color4(0, 0.8, 1, 0.8);
+            particleSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0);
+            particleSystem.minSize = 0.3;
+            particleSystem.maxSize = 0.7;
+            particleSystem.minLifeTime = 0.5;
+            particleSystem.maxLifeTime = 2.0;
+            particleSystem.emitRate = 1200;
+            particleSystem.direction1 = new BABYLON.Vector3(-0.8, 8, -0.8);
+            particleSystem.direction2 = new BABYLON.Vector3(0.8, 10, 0.8);
+            particleSystem.minEmitPower = 2;
+            particleSystem.maxEmitPower = 6.0;
+            particleSystem.updateSpeed = 0.01;
+            particleSystem.start();
+
+            // Create street lights
+            const lightMat = new BABYLON.StandardMaterial("lightMat", scene);
+            lightMat.emissiveColor = new BABYLON.Color3(1, 0.9, 0.7);
+
+            const streetLightPositions = [
+                [-roadWidth / 2, roadWidth / 2], [roadWidth / 2, roadWidth / 2],
+                [-roadWidth / 2, -roadWidth / 2], [roadWidth / 2, -roadWidth / 2],
+                [-roadWidth / 2, 0], [roadWidth / 2, 0],
+                [0, -roadWidth / 2], [0, roadWidth / 2]
+            ];
+
+            streetLightPositions.forEach(([x, z]) => {
+                const pole = BABYLON.MeshBuilder.CreateCylinder("pole", {height: 15, diameter: 0.4}, scene);
+                pole.position.set(x, 7.5, z);
+                pole.material = buildingMat;
+                pole.enableEdgesRendering();
+                pole.edgesWidth = 2.0;
+                pole.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+                const lamp = BABYLON.MeshBuilder.CreateBox("lamp", {width: 1, height: 0.7, depth: 1}, scene);
+                lamp.position.set(x, 14.85, z);
+                lamp.material = lightMat;
+                lamp.enableEdgesRendering();
+                lamp.edgesWidth = 2.0;
+                lamp.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+                const pointLight = new BABYLON.PointLight("pointLight", new BABYLON.Vector3(x, 15, z), scene);
+                pointLight.intensity = 15;
+                pointLight.range = 25;
+                pointLight.diffuse = new BABYLON.Color3(1, 0.9, 0.7);
+            });
+
+            // Create bridges
+            const bridgeHeight = 25;
+            const bridgeWidth = 12;
+            const bridgeDepth = 3;
+            const bridges = [
+                [{x: -180, z: 0, length: 100, broken: false},
+                 {x: -40, z: 0, length: 60, broken: true},
+                 {x: 60, z: 0, length: 100, broken: false}],
+                [{x: 0, z: -180, length: 100, broken: false},
+                 {x: 0, z: -40, length: 60, broken: true},
+                 {x: 0, z: 60, length: 100, broken: false}]
+            ];
+
+            bridges.forEach(bridgeSegments => {
+                bridgeSegments.forEach(segment => {
+                    if (!segment.broken) {
+                        const bridge = BABYLON.MeshBuilder.CreateBox("bridge", {height: bridgeDepth, width: bridgeWidth, depth: segment.length}, scene);
+                        bridge.position.set(segment.x, bridgeHeight, segment.z);
+                        bridge.material = bridgeMat;
+                        bridge.checkCollisions = true; // Enable collisions for bridges
+                        bridge.enableEdgesRendering();
+                        bridge.edgesWidth = 2.0;
+                        bridge.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+                        const pillar1 = BABYLON.MeshBuilder.CreateCylinder("pillar", {height: bridgeHeight, diameter: 4}, scene);
+                        pillar1.position.set(segment.x - segment.length / 3, bridgeHeight / 2, segment.z);
+                        pillar1.material = bridgeMat;
+                        pillar1.enableEdgesRendering();
+                        pillar1.edgesWidth = 2.0;
+                        pillar1.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+                        const pillar2 = BABYLON.MeshBuilder.CreateCylinder("pillar", {height: bridgeHeight, diameter: 4}, scene);
+                        pillar2.position.set(segment.x + segment.length / 3, bridgeHeight / 2, segment.z);
+                        pillar2.material = bridgeMat;
+                        pillar2.enableEdgesRendering();
+                        pillar2.edgesWidth = 2.0;
+                        pillar2.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+                        const railLeft = BABYLON.MeshBuilder.CreateBox("rail", {height: 1.5, width: 0.3, depth: segment.length}, scene);
+                        railLeft.position.set(segment.x - bridgeWidth / 2 + 0.15, bridgeHeight + 0.75, segment.z);
+                        railLeft.material = bridgeMat;
+                        railLeft.enableEdgesRendering();
+                        railLeft.edgesWidth = 2.0;
+                        railLeft.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+                        const railRight = BABYLON.MeshBuilder.CreateBox("rail", {height: 1.5, width: 0.3, depth: segment.length}, scene);
+                        railRight.position.set(segment.x + bridgeWidth / 2 - 0.15, bridgeHeight + 0.75, segment.z);
+                        railRight.material = bridgeMat;
+                        railRight.enableEdgesRendering();
+                        railRight.edgesWidth = 2.0;
+                        railRight.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+                    } else {
+                        const leftEnd = BABYLON.MeshBuilder.CreateBox("bridgeEnd", {height: bridgeDepth, width: bridgeWidth, depth: 15}, scene);
+                        leftEnd.position.set(segment.x - 30, bridgeHeight, segment.z);
+                        leftEnd.material = bridgeMat;
+                        leftEnd.checkCollisions = true; // Enable collisions for bridge ends
+                        leftEnd.enableEdgesRendering();
+                        leftEnd.edgesWidth = 2.0;
+                        leftEnd.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+                        const pillarLeft = BABYLON.MeshBuilder.CreateCylinder("pillar", {height: bridgeHeight, diameter: 4}, scene);
+                        pillarLeft.position.set(segment.x - 30, bridgeHeight / 2, segment.z);
+                        pillarLeft.material = bridgeMat;
+                        pillarLeft.enableEdgesRendering();
+                        pillarLeft.edgesWidth = 2.0;
+                        pillarLeft.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+                        const rightEnd = BABYLON.MeshBuilder.CreateBox("bridgeEnd", {height: bridgeDepth, width: bridgeWidth, depth: 15}, scene);
+                        rightEnd.position.set(segment.x + 30, bridgeHeight, segment.z);
+                        rightEnd.material = bridgeMat;
+                        rightEnd.checkCollisions = true; // Enable collisions for bridge ends
+                        rightEnd.enableEdgesRendering();
+                        rightEnd.edgesWidth = 2.0;
+                        rightEnd.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+                        const pillarRight = BABYLON.MeshBuilder.CreateCylinder("pillar", {height: bridgeHeight, diameter: 4}, scene);
+                        pillarRight.position.set(segment.x + 30, bridgeHeight / 2, segment.z);
+                        pillarRight.material = bridgeMat;
+                        pillarRight.enableEdgesRendering();
+                        pillarRight.edgesWidth = 2.0;
+                        pillarRight.edgesColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+                    }
+                });
+            });
+
+            // Create a large tower
+            const towerBase1 = BABYLON.MeshBuilder.CreateCylinder("towerBase1", {height: 60, diameter: 20, tessellation: 3}, scene);
+            towerBase1.position.set(200, 30, 0);
+            towerBase1.material = towerMat;
+            towerBase1.checkCollisions = true; // Enable collisions for tower
+            towerBase1.enableEdgesRendering();
+            towerBase1.edgesWidth = 3.0;
+            towerBase1.edgesColor = new BABYLON.Color4(1, 0, 0, 1);
+
+            const towerBase2 = BABYLON.MeshBuilder.CreateCylinder("towerBase2", {height: 40, diameter: 15, tessellation: 3}, scene);
+            towerBase2.position.set(200, 70, 0);
+            towerBase2.material = towerMat;
+            towerBase2.checkCollisions = true; // Enable collisions for tower
+            towerBase2.enableEdgesRendering();
+            towerBase2.edgesWidth = 3.0;
+            towerBase2.edgesColor = new BABYLON.Color4(1, 0, 0, 1);
+
+            const towerTop1 = BABYLON.MeshBuilder.CreateCylinder("towerTop1", {height: 25, diameterTop: 6, diameterBottom: 8, tessellation: 3}, scene);
+            towerTop1.position.set(200, 102.5, 0);
+            towerTop1.material = towerMat;
+            towerTop1.checkCollisions = true; // Enable collisions for tower
+            towerTop1.enableEdgesRendering();
+            towerTop1.edgesWidth = 3.0;
+            towerTop1.edgesColor = new BABYLON.Color4(1, 0, 0, 1);
+
+            const towerTop2 = BABYLON.MeshBuilder.CreateCylinder("towerTop2", {height: 15, diameterTop: 3, diameterBottom: 6, tessellation: 3}, scene);
+            towerTop2.position.set(200, 120, 0);
+            towerTop2.material = towerMat;
+            towerTop2.checkCollisions = true; // Enable collisions for tower
+            towerTop2.enableEdgesRendering();
+            towerTop2.edgesWidth = 3.0;
+            towerTop2.edgesColor = new BABYLON.Color4(1, 0, 0, 1);
+
+            const antenna = BABYLON.MeshBuilder.CreateCylinder("antenna", {height: 20, diameter: 0.7}, scene);
+            antenna.position.set(200, 137.5, 0);
+            antenna.material = towerMat;
+
+            const topLight = new BABYLON.PointLight("topLight", new BABYLON.Vector3(200, 137.5, 0), scene);
+            topLight.intensity = 15;
+            topLight.range = 80;
+            topLight.diffuse = new BABYLON.Color3(1, 0, 0);
+            scene.registerBeforeRender(() => {
+                const blinkFactor = 0.5 + 0.5 * Math.sin(Date.now() / 500);
+                topLight.intensity = 15 * blinkFactor;
+            });
+
+            const numLines = 4;
+            for (let i = 0; i < numLines; i++) {
+                const angle = (2 * Math.PI * i) / numLines;
+                const line = BABYLON.MeshBuilder.CreateCylinder("line", {height: 100, diameter: 0.3}, scene);
+                line.position.set(206 * Math.cos(angle), 80, 206 * Math.sin(angle));
+                line.material = towerMat;
+                line.enableEdgesRendering();
+                line.edgesWidth = 2.0;
+                line.edgesColor = new BABYLON.Color4(1, 0, 0, 1);
+            }
+
+            // Create invisible barrier at map edges
+            const barrierSize = GAME_CONFIG.map.size / 2;
+            const barrierThickness = 10;
+            const barrierHeight = 100;
+            
+            // North barrier
+            const northBarrier = BABYLON.MeshBuilder.CreateBox("northBarrier", {width: GAME_CONFIG.map.size, height: barrierHeight, depth: barrierThickness}, scene);
+            northBarrier.position.set(0, barrierHeight/2, barrierSize);
+            northBarrier.isVisible = false;
+            northBarrier.checkCollisions = true;
+            
+            // South barrier
+            const southBarrier = BABYLON.MeshBuilder.CreateBox("southBarrier", {width: GAME_CONFIG.map.size, height: barrierHeight, depth: barrierThickness}, scene);
+            southBarrier.position.set(0, barrierHeight/2, -barrierSize);
+            southBarrier.isVisible = false;
+            southBarrier.checkCollisions = true;
+            
+            // East barrier
+            const eastBarrier = BABYLON.MeshBuilder.CreateBox("eastBarrier", {width: barrierThickness, height: barrierHeight, depth: GAME_CONFIG.map.size}, scene);
+            eastBarrier.position.set(barrierSize, barrierHeight/2, 0);
+            eastBarrier.isVisible = false;
+            eastBarrier.checkCollisions = true;
+            
+            // West barrier
+            const westBarrier = BABYLON.MeshBuilder.CreateBox("westBarrier", {width: barrierThickness, height: barrierHeight, depth: GAME_CONFIG.map.size}, scene);
+            westBarrier.position.set(-barrierSize, barrierHeight/2, 0);
+            westBarrier.isVisible = false;
+            westBarrier.checkCollisions = true;
+
+            return ground;
+        };
+
+        // Character Module
+        const createCharacter = (scene, ground) => {
+            const humanContainer = new BABYLON.TransformNode("humanContainer", scene);
+            humanContainer.position.set(50, 10, 50); // Start away from the fountain
+
+            // Character size control
+            let characterSize = GAME_CONFIG.character.defaultSize;
+            const sizeSlider = document.getElementById('sizeSlider');
+            sizeSlider.addEventListener('input', (e) => {
+                characterSize = parseFloat(e.target.value);
+                updateCharacterSize();
+            });
+
+            function updateCharacterSize() {
+                // Scale the entire character
+                humanContainer.scaling.set(characterSize, characterSize, characterSize);
+                
+                // Update particle systems based on size
+                scene.particleSystems.forEach(ps => {
+                    if (ps.name.includes("Particles")) {
+                        ps.minSize = 0.05 * characterSize;
+                        ps.maxSize = 0.15 * characterSize;
+                        ps.emitRate = Math.max(100, ps.emitRate * characterSize);
+                    }
+                });
+            }
+
+            // Invisible meshes for structure and emitters
+            const head = BABYLON.MeshBuilder.CreateSphere("head", {diameter: 0.6}, scene);
+            head.position.y = 2.0; head.isVisible = false; head.parent = humanContainer;
+            
+            const torso = BABYLON.MeshBuilder.CreateCylinder("torso", {height: 1.2, diameter: 0.7}, scene);
+            torso.position.y = 1.2; torso.isVisible = false; torso.parent = humanContainer;
+            
+            const leftArmUpper = BABYLON.MeshBuilder.CreateCylinder("leftArmUpper", {height: 0.6, diameter: 0.25}, scene);
+            leftArmUpper.position.set(-0.4, 1.5, 0); leftArmUpper.isVisible = false; leftArmUpper.parent = humanContainer;
+            
+            const leftArmLower = BABYLON.MeshBuilder.CreateCylinder("leftArmLower", {height: 0.6, diameter: 0.25}, scene);
+            leftArmLower.position.set(0, -0.6, 0); leftArmLower.isVisible = false; leftArmLower.parent = leftArmUpper;
+            
+            const leftHand = BABYLON.MeshBuilder.CreateSphere("leftHand", {diameter: 0.3}, scene);
+            leftHand.position.set(0, -0.3, 0); leftHand.isVisible = false; leftHand.parent = leftArmLower;
+            
+            const rightArmUpper = BABYLON.MeshBuilder.CreateCylinder("rightArmUpper", {height: 0.6, diameter: 0.25}, scene);
+            rightArmUpper.position.set(0.4, 1.5, 0); rightArmUpper.isVisible = false; rightArmUpper.parent = humanContainer;
+            
+            const rightArmLower = BABYLON.MeshBuilder.CreateCylinder("rightArmLower", {height: 0.6, diameter: 0.25}, scene);
+            rightArmLower.position.set(0, -0.6, 0); rightArmLower.isVisible = false; rightArmLower.parent = rightArmUpper;
+            
+            const rightHand = BABYLON.MeshBuilder.CreateSphere("rightHand", {diameter: 0.3}, scene);
+            rightHand.position.set(0, -0.3, 0); rightHand.isVisible = false; rightHand.parent = rightArmLower;
+            
+            const leftLegUpper = BABYLON.MeshBuilder.CreateCylinder("leftLegUpper", {height: 0.8, diameter: 0.3}, scene);
+            leftLegUpper.position.set(-0.2, 0.6, 0); leftLegUpper.isVisible = false; leftLegUpper.parent = humanContainer;
+            
+            const leftLegLower = BABYLON.MeshBuilder.CreateCylinder("leftLegLower", {height: 0.8, diameter: 0.3}, scene);
+            leftLegLower.position.set(0, -0.8, 0); leftLegLower.isVisible = false; leftLegLower.parent = leftLegUpper;
+            
+            const leftFoot = BABYLON.MeshBuilder.CreateBox("leftFoot", {height: 0.2, width: 0.3, depth: 0.5}, scene);
+            leftFoot.position.set(0, -0.4, 0.1); leftFoot.isVisible = false; leftFoot.parent = leftLegLower;
+            
+            const rightLegUpper = BABYLON.MeshBuilder.CreateCylinder("rightLegUpper", {height: 0.8, diameter: 0.3}, scene);
+            rightLegUpper.position.set(0.2, 0.6, 0); rightLegUpper.isVisible = false; rightLegUpper.parent = humanContainer;
+            
+            const rightLegLower = BABYLON.MeshBuilder.CreateCylinder("rightLegLower", {height: 0.8, diameter: 0.3}, scene);
+            rightLegLower.position.set(0, -0.8, 0); rightLegLower.isVisible = false; rightLegLower.parent = rightLegUpper;
+            
+            const rightFoot = BABYLON.MeshBuilder.CreateBox("rightFoot", {height: 0.2, width: 0.3, depth: 0.5}, scene);
+            rightFoot.position.set(0, -0.4, 0.1); rightFoot.isVisible = false; rightFoot.parent = rightLegLower;
+            
+            // Function to create particle system for a part
+            function createBodyParticles(emitter, minBox, maxBox, capacity = 500) {
+                const particleSystem = new BABYLON.ParticleSystem(emitter.name + "Particles", capacity, scene);
+                particleSystem.emitter = emitter;
+                particleSystem.particleTexture = new BABYLON.Texture("https://www.babylonjs-playground.com/textures/flare.png", scene);
+                particleSystem.minEmitBox = minBox;
+                particleSystem.maxEmitBox = maxBox;
+                particleSystem.color1 = new BABYLON.Color4(0, 0, 0.8, 1.0); // Blue
+                particleSystem.color2 = new BABYLON.Color4(0, 0.5, 1.0, 1.0); // Lighter blue
+                particleSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0.0);
+                particleSystem.minSize = 0.05;
+                particleSystem.maxSize = 0.15;
+                particleSystem.minLifeTime = 0.5;
+                particleSystem.maxLifeTime = 2.0;
+                particleSystem.emitRate = capacity / 2;
+                particleSystem.blendMode = BABYLON.ParticleSystem.BLENDMODE_ONEONE;
+                particleSystem.minEmitPower = 0;
+                particleSystem.maxEmitPower = 0.1;
+                particleSystem.updateSpeed = 0.02;
+                particleSystem.start();
+                return particleSystem;
+            }
+            
+            // Create particles for each part
+            createBodyParticles(head, new BABYLON.Vector3(-0.3, -0.3, -0.3), new BABYLON.Vector3(0.3, 0.3, 0.3), 300);
+            createBodyParticles(torso, new BABYLON.Vector3(-0.35, -0.6, -0.35), new BABYLON.Vector3(0.35, 0.6, 0.35), 800);
+            createBodyParticles(leftArmUpper, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+            createBodyParticles(leftArmLower, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+            createBodyParticles(leftHand, new BABYLON.Vector3(-0.15, -0.15, -0.15), new BABYLON.Vector3(0.15, 0.15, 0.15), 100);
+            createBodyParticles(rightArmUpper, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+            createBodyParticles(rightArmLower, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+            createBodyParticles(rightHand, new BABYLON.Vector3(-0.15, -0.15, -0.15), new BABYLON.Vector3(0.15, 0.15, 0.15), 100);
+            createBodyParticles(leftLegUpper, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+            createBodyParticles(leftLegLower, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+            createBodyParticles(leftFoot, new BABYLON.Vector3(-0.15, -0.1, -0.25), new BABYLON.Vector3(0.15, 0.1, 0.25), 150);
+            createBodyParticles(rightLegUpper, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+            createBodyParticles(rightLegLower, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+            createBodyParticles(rightFoot, new BABYLON.Vector3(-0.15, -0.1, -0.25), new BABYLON.Vector3(0.15, 0.1, 0.25), 150);
+            
+            // Debug particle system (solid blue cube of particles)
+            const debugParticles = new BABYLON.ParticleSystem("debugParticles", 1000, scene);
+            debugParticles.emitter = humanContainer;
+            debugParticles.particleTexture = new BABYLON.Texture("https://www.babylonjs-playground.com/textures/flare.png", scene);
+            debugParticles.minEmitBox = new BABYLON.Vector3(-0.5, 0, -0.5);
+            debugParticles.maxEmitBox = new BABYLON.Vector3(0.5, 2, 0.5);
+            debugParticles.color1 = new BABYLON.Color4(0, 0, 1, 1); // Solid blue
+            debugParticles.color2 = new BABYLON.Color4(0, 0, 1, 1); // Same color
+            debugParticles.colorDead = new BABYLON.Color4(0, 0, 1, 0);
+            debugParticles.minSize = 0.1;
+            debugParticles.maxSize = 0.2;
+            debugParticles.minLifeTime = 1;
+            debugParticles.maxLifeTime = 2;
+            debugParticles.emitRate = 500;
+            debugParticles.blendMode = BABYLON.ParticleSystem.BLENDMODE_STANDARD;
+            debugParticles.minEmitPower = 0.1;
+            debugParticles.maxEmitPower = 0.2;
+            debugParticles.start();
+
+            // Trail particle system
+            const trailSystem = new BABYLON.ParticleSystem("trailParticles", 2000, scene);
+            trailSystem.emitter = humanContainer;
+            trailSystem.particleTexture = new BABYLON.Texture("https://www.babylonjs-playground.com/textures/flare.png", scene);
+            trailSystem.minEmitBox = new BABYLON.Vector3(-0.5, 0, -0.5);
+            trailSystem.maxEmitBox = new BABYLON.Vector3(0.5, 2, 0.5);
+            trailSystem.color1 = new BABYLON.Color4(0, 0, 1, 0.8); // Bright blue
+            trailSystem.color2 = new BABYLON.Color4(0, 0.5, 1, 0.6); // Lighter blue
+            trailSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0.0);
+            trailSystem.minSize = 0.05;
+            trailSystem.maxSize = 0.2;
+            trailSystem.minLifeTime = 1;
+            trailSystem.maxLifeTime = 3;
+            trailSystem.emitRate = 200;
+            trailSystem.blendMode = BABYLON.ParticleSystem.BLENDMODE_ADD;
+            trailSystem.minEmitPower = 0.5;
+            trailSystem.maxEmitPower = 1;
+            trailSystem.start();
+
+            // 3rd person camera
+            const camera = new BABYLON.ArcRotateCamera("camera", Math.PI, Math.PI / 2.5, 5, humanContainer.position.add(new BABYLON.Vector3(0, 1.5, 0)), scene);
+            camera.attachControl(document.getElementById("renderCanvas"), true);
+            camera.lowerRadiusLimit = 2;
+            camera.upperRadiusLimit = 20;
+            camera.wheelPrecision = 50;
+            camera.lowerBetaLimit = 0.1;
+            camera.upperBetaLimit = Math.PI - 0.1;
+            camera.lowerAlphaLimit = null;
+            camera.upperAlphaLimit = null;
+            camera.panningSensibility = 0;
+
+            // Movement variables
+            const moveSpeed = GAME_CONFIG.character.moveSpeed;
+            const runMultiplier = GAME_CONFIG.character.runMultiplier;
+            const jumpForce = GAME_CONFIG.character.jumpForce;
+            let verticalVelocity = 0;
+            const gravity = GAME_CONFIG.character.gravity;
+            let isJumping = false;
+            let animationTime = 0;
+            let currentState = "idle";
+            
+            // Input map
+            const inputMap = {};
+            scene.actionManager = new BABYLON.ActionManager(scene);
+            scene.actionManager.registerAction(new BABYLON.ExecuteCodeAction(BABYLON.ActionManager.OnKeyDownTrigger, (evt) => {
+                inputMap[evt.sourceEvent.key.toLowerCase()] = evt.sourceEvent.type === 'keydown';
+            }));
+            scene.actionManager.registerAction(new BABYLON.ExecuteCodeAction(BABYLON.ActionManager.OnKeyUpTrigger, (evt) => {
+                inputMap[evt.sourceEvent.key.toLowerCase()] = evt.sourceEvent.type === 'keydown';
+            }));
+
+            // Render loop for character
+            scene.onBeforeRenderObservable.add(() => {
+                if (!gameState.gameActive) return;
+                
+                // Update camera to follow character
+                camera.setTarget(humanContainer.position.add(new BABYLON.Vector3(0, 1.5, 0)));
+                
+                animationTime += scene.getEngine().getDeltaTime() / 1000;
+                
+                let speed = moveSpeed * characterSize;
+                let isMoving = false;
+                
+                if (inputMap["shift"]) {
+                    speed *= runMultiplier;
+                }
+                
+                let forward = camera.getForwardRay().direction;
+                forward.y = 0;
+                forward = forward.normalize();
+                let right = BABYLON.Vector3.Cross(forward, BABYLON.Vector3.Up()).normalize();
+                
+                let velocity = BABYLON.Vector3.Zero();
+                
+                if (inputMap["w"]) {
+                    velocity = velocity.add(forward.scale(speed));
+                    isMoving = true;
+                }
+                if (inputMap["s"]) {
+                    velocity = velocity.add(forward.scale(-speed));
+                    isMoving = true;
+                }
+                if (inputMap["a"]) {
+                    velocity = velocity.add(right.scale(-speed));
+                    isMoving = true;
+                }
+                if (inputMap["d"]) {
+                    velocity = velocity.add(right.scale(speed));
+                    isMoving = true;
+                }
+                
+                if (velocity.length() > 0) {
+                    velocity = velocity.normalize().scale(speed);
+                    humanContainer.position.addInPlace(velocity);
+                    humanContainer.rotation.y = Math.atan2(velocity.x, velocity.z);
+                }
+                
+                // Jumping and gravity with climbing ability
+                if (inputMap[" "] && !isJumping) {
+                    verticalVelocity = jumpForce * characterSize;
+                    isJumping = true;
+                }
+                
+                // Apply gravity
+                if (isJumping || humanContainer.position.y > ground.position.y + characterSize) {
+                    humanContainer.position.y += verticalVelocity;
+                    verticalVelocity += gravity;
+                    
+                    // Check if character has hit the ground or a building
+                    let hitGround = false;
+                    
+                    // Check ground collision
+                    if (humanContainer.position.y <= ground.position.y + characterSize) {
+                        humanContainer.position.y = ground.position.y + characterSize;
+                        hitGround = true;
+                    }
+                    
+                    // Check building collisions for climbing
+                    const buildings = scene.meshes.filter(mesh => 
+                        mesh.name === "building" || 
+                        mesh.name === "roof" || 
+                        mesh.name === "bridge" || 
+                        mesh.name === "bridgeEnd" ||
+                        mesh.name === "towerBase1" ||
+                        mesh.name === "towerBase2" ||
+                        mesh.name === "towerTop1" ||
+                        mesh.name === "towerTop2"
+                    );
+                    
+                    for (const building of buildings) {
+                        const buildingPos = building.getAbsolutePosition();
+                        const buildingSize = building.getBoundingInfo().boundingBox.extendSize;
+                        
+                        // Simple AABB collision check
+                        if (Math.abs(humanContainer.position.x - buildingPos.x) < buildingSize.x + characterSize &&
+                            Math.abs(humanContainer.position.z - buildingPos.z) < buildingSize.z + characterSize &&
+                            humanContainer.position.y <= buildingPos.y + buildingSize.y + characterSize &&
+                            humanContainer.position.y >= buildingPos.y + buildingSize.y) {
+                            
+                            // Land on top of building
+                            humanContainer.position.y = buildingPos.y + buildingSize.y + characterSize;
+                            hitGround = true;
+                            break;
+                        }
+                    }
+                    
+                    if (hitGround) {
+                        isJumping = false;
+                        verticalVelocity = 0;
+                    }
+                }
+                
+                // State
+                if (isJumping) {
+                    currentState = "jump";
+                } else if (isMoving) {
+                    currentState = inputMap["shift"] ? "run" : "walk";
+                } else {
+                    currentState = "idle";
+                }
+                
+                // Update trail emit rate based on state and size
+                if (currentState === "run") {
+                    trailSystem.emitRate = 1000 * characterSize;
+                    trailSystem.minEmitPower = 2 * characterSize;
+                    trailSystem.maxEmitPower = 4 * characterSize;
+                } else if (currentState === "walk") {
+                    trailSystem.emitRate = 200 * characterSize;
+                    trailSystem.minEmitPower = 0.5 * characterSize;
+                    trailSystem.maxEmitPower = 1 * characterSize;
+                } else {
+                    trailSystem.emitRate = 50 * characterSize;
+                    trailSystem.minEmitPower = 0.1 * characterSize;
+                    trailSystem.maxEmitPower = 0.5 * characterSize;
+                }
+                
+                // Animation
+                let animSpeed = 1;
+                let armSwing = Math.PI / 4;
+                let legSwing = Math.PI / 4;
+                let elbowBend = Math.PI / 8;
+                let kneeBend = Math.PI / 8;
+                
+                if (currentState === "run") {
+                    animSpeed = 2;
+                    armSwing = Math.PI / 3;
+                    legSwing = Math.PI / 3;
+                    elbowBend = Math.PI / 6;
+                    kneeBend = Math.PI / 6;
+                } else if (currentState === "jump") {
+                    armSwing = Math.PI / 4;
+                    legSwing = Math.PI / 4;
+                    elbowBend = Math.PI / 4;
+                    kneeBend = Math.PI / 4;
+                } else if (currentState === "idle") {
+                    armSwing = Math.PI / 16;
+                    legSwing = 0;
+                    elbowBend = 0;
+                    kneeBend = 0;
+                }
+                
+                const phase = Math.sin(animationTime * Math.PI * 2 * animSpeed);
+                const oppositePhase = -phase;
+                
+                leftArmUpper.rotation.x = phase * armSwing;
+                rightArmUpper.rotation.x = oppositePhase * armSwing;
+                leftArmLower.rotation.x = Math.max(0, phase) * elbowBend;
+                rightArmLower.rotation.x = Math.max(0, oppositePhase) * elbowBend;
+                
+                leftLegUpper.rotation.x = oppositePhase * legSwing;
+                rightLegUpper.rotation.x = phase * legSwing;
+                leftLegLower.rotation.x = Math.max(0, oppositePhase) * kneeBend;
+                rightLegLower.rotation.x = Math.max(0, phase) * kneeBend;
+                
+                // Update infection progress if infected
+                if (gameState.players[playerId] && gameState.players[playerId].infectionProgress !== undefined) {
+                    const infectionStart = gameState.players[playerId].infectionStart;
+                    const elapsed = Date.now() - infectionStart;
+                    const progress = Math.min(elapsed / GAME_CONFIG.bot.infectionTime, 1);
+                    
+                    gameState.players[playerId].infectionProgress = progress;
+                    
+                    // Change particle colors based on infection progress
+                    if (progress >= 1) {
+                        // Fully infected - change to red particles
+                        scene.particleSystems.forEach(ps => {
+                            if (ps.name.includes("Particles") && !ps.name.includes("bot")) {
+                                ps.color1 = new BABYLON.Color4(1, 0, 0, 1.0);
+                                ps.color2 = new BABYLON.Color4(0.8, 0.2, 0.2, 1.0);
+                            }
+                        });
+                        
+                        trailSystem.color1 = new BABYLON.Color4(1, 0, 0, 0.8);
+                        trailSystem.color2 = new BABYLON.Color4(0.8, 0.1, 0.1, 0.6);
+                    } else {
+                        // Gradually change from blue to red
+                        const blueAmount = 1 - progress;
+                        const redAmount = progress;
+                        
+                        scene.particleSystems.forEach(ps => {
+                            if (ps.name.includes("Particles") && !ps.name.includes("bot")) {
+                                ps.color1 = new BABYLON.Color4(redAmount, 0, blueAmount, 1.0);
+                                ps.color2 = new BABYLON.Color4(redAmount * 0.8, 0.2 * progress, blueAmount, 1.0);
+                            }
+                        });
+                        
+                        trailSystem.color1 = new BABYLON.Color4(redAmount, 0, blueAmount, 0.8);
+                        trailSystem.color2 = new BABYLON.Color4(redAmount * 0.8, 0.1 * progress, blueAmount, 0.6);
+                    }
+                }
+            });
+
+            // Initialize character size
+            updateCharacterSize();
+
+            return humanContainer;
+        };
+
+        // Game timer functions
+        function startGameTimer() {
+            const timerElement = document.getElementById('timer');
+            
+            const timerInterval = setInterval(() => {
+                if (!gameState.gameActive) {
+                    clearInterval(timerInterval);
+                    return;
+                }
+                
+                gameState.timeLeft--;
+                
+                const minutes = Math.floor(gameState.timeLeft / 60);
+                const seconds = gameState.timeLeft % 60;
+                
+                timerElement.textContent = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+                
+                // Change color as time runs out
+                if (gameState.timeLeft <= 30) {
+                    timerElement.style.color = 'red';
+                } else if (gameState.timeLeft <= 60) {
+                    timerElement.style.color = 'yellow';
+                } else {
+                    timerElement.style.color = 'white';
+                }
+                
+                if (gameState.timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    endGame();
+                }
+            }, 1000);
+        }
+        
+        function updateTeamCounts() {
+            document.getElementById('blueCount').textContent = gameState.blueTeam;
+            document.getElementById('redCount').textContent = gameState.redTeam;
+        }
+        
+        function endGame() {
+            gameState.gameActive = false;
+            
+            const gameOverElement = document.getElementById('gameOver');
+            const winnerText = document.getElementById('winnerText');
+            
+            if (gameState.redTeam > gameState.blueTeam) {
+                winnerText.textContent = "Red Team Wins!";
+                winnerText.style.color = "red";
+            } else if (gameState.blueTeam > gameState.redTeam) {
+                winnerText.textContent = "Blue Team Wins!";
+                winnerText.style.color = "blue";
+            } else {
+                winnerText.textContent = "It's a Tie!";
+                winnerText.style.color = "white";
+            }
+            
+            gameOverElement.style.display = "block";
+        }
+        
+        function restartGame() {
+            // Reset game state
+            gameState.timeLeft = GAME_CONFIG.game.duration;
+            gameState.gameActive = true;
+            gameState.blueTeam = 1;
+            gameState.redTeam = 1;
+            gameState.players = {};
+            gameState.bots = [];
+            
+            // Reset player
+            if (playerId) {
+                gameState.players[playerId] = {
+                    team: 'blue',
+                    infectionProgress: undefined,
+                    infectionStart: undefined
+                };
+            }
+            
+            // Reset UI
+            document.getElementById('gameOver').style.display = "none";
+            document.getElementById('timer').style.color = "white";
+            updateTeamCounts();
+            
+            // Clear bot messages
+            document.getElementById('messages').innerHTML = "";
+            
+            // Reset player particles to blue
+            scene.particleSystems.forEach(ps => {
+                if (ps.name.includes("Particles") && !ps.name.includes("bot")) {
+                    ps.color1 = new BABYLON.Color4(0, 0, 0.8, 1.0);
+                    ps.color2 = new BABYLON.Color4(0, 0.5, 1.0, 1.0);
+                }
+            });
+            
+            // Reset trail particles to blue
+            const trailSystem = scene.getParticleSystemByName("trailParticles");
+            if (trailSystem) {
+                trailSystem.color1 = new BABYLON.Color4(0, 0, 1, 0.8);
+                trailSystem.color2 = new BABYLON.Color4(0, 0.5, 1, 0.6);
+            }
+            
+            // Create new bots
+            createBots();
+            
+            // Restart timer
+            startGameTimer();
+        }
+        
+        function createBots() {
+            // Create 3 aggressive bots
+            for (let i = 0; i < 3; i++) {
+                new BotAI(scene, ground, humanContainer);
+            }
+        }
+
+        // Game Initialization
+        const canvas = document.getElementById("renderCanvas");
+        const engine = new BABYLON.Engine(canvas, true);
+        const scene = new BABYLON.Scene(engine);
+
+        // Create character first
+        const ground = BABYLON.MeshBuilder.CreateGround("tempGround", { 
+            width: GAME_CONFIG.map.size, 
+            height: GAME_CONFIG.map.size
+        }, scene);
+        ground.isVisible = false;
+        
+        const humanContainer = createCharacter(scene, ground);
+        
+        // Create mini-map
+        const miniMap = new MiniMap(scene, humanContainer, GAME_CONFIG.map.size);
+        
+        // Create the actual map
+        createMap(scene, miniMap);
+        
+        // Remove temporary ground
+        ground.dispose();
+
+        let playerId = null;
+
+        // Initialize player in game state
+        playerId = "player1"; // For single player, use a fixed ID
+        gameState.players[playerId] = {
+            team: 'blue',
+            infectionProgress: undefined,
+            infectionStart: undefined
+        };
+
+        // Create bots
+        createBots();
+
+        // Update bot positions in render loop
+        scene.onBeforeRenderObservable.add(() => {
+            if (!gameState.gameActive) return;
+            
+            // Update bots
+            gameState.bots.forEach(bot => {
+                bot.update();
+            });
+            
+            // Update mini-map
+            miniMap.update();
+        });
+
+        // Start game timer
+        startGameTimer();
+
+        // Set up restart button
+        document.getElementById('restartButton').addEventListener('click', restartGame);
+
+        engine.runRenderLoop(() => {
+            scene.render();
+        });
+
+        window.addEventListener('resize', () => {
+            engine.resize();
+        });
+    </script>
+</body>
+</html>

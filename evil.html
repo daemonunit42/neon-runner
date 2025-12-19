@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+   <html lang="en">
+   <head>
+       <meta charset="UTF-8">
+       <meta name="viewport" content="width=device-width, initial-scale=1.0">
+       <title>3rd Person Particle Human</title>
+       <script src="https://cdn.babylonjs.com/babylon.js"></script>
+       <style>
+           * { margin: 0; padding: 0; box-sizing: border-box; }
+           body { overflow: hidden; height: 100vh; }
+           #renderCanvas { width: 100%; height: 100%; display: block; outline: none; }
+       </style>
+   </head>
+   <body>
+       <canvas id="renderCanvas"></canvas>
+       <script>
+           // Get the canvas element
+           const canvas = document.getElementById('renderCanvas');
+           const engine = new BABYLON.Engine(canvas, true);
+           const scene = new BABYLON.Scene(engine);
+           scene.clearColor = new BABYLON.Color4(0.05, 0.05, 0.1, 1.0);
+
+           // Create a light
+           const light = new BABYLON.HemisphericLight("light", new BABYLON.Vector3(0, 1, 0), scene);
+           light.intensity = 0.7;
+           const dirLight = new BABYLON.DirectionalLight("dirLight", new BABYLON.Vector3(0, -1, 1), scene);
+           dirLight.position = new BABYLON.Vector3(0, 10, 0);
+           dirLight.intensity = 0.5;
+
+           // Create particle-based human
+           const humanContainer = new BABYLON.TransformNode("humanContainer", scene);
+           humanContainer.position.y = 1;
+
+           // Invisible meshes for structure and emitters (same as before)
+           const head = BABYLON.MeshBuilder.CreateSphere("head", {diameter: 0.6}, scene);
+           head.position.y = 2.0; head.isVisible = false; head.parent = humanContainer;
+           const torso = BABYLON.MeshBuilder.CreateCylinder("torso", {height: 1.2, diameter: 0.7}, scene);
+           torso.position.y = 1.2; torso.isVisible = false; torso.parent = humanContainer;
+           const leftArmUpper = BABYLON.MeshBuilder.CreateCylinder("leftArmUpper", {height: 0.6, diameter: 0.25}, scene);
+           leftArmUpper.position.set(-0.4, 1.5, 0); leftArmUpper.isVisible = false; leftArmUpper.parent = humanContainer;
+           const leftArmLower = BABYLON.MeshBuilder.CreateCylinder("leftArmLower", {height: 0.6, diameter: 0.25}, scene);
+           leftArmLower.position.set(0, -0.6, 0); leftArmLower.isVisible = false; leftArmLower.parent = leftArmUpper;
+           const leftHand = BABYLON.MeshBuilder.CreateSphere("leftHand", {diameter: 0.3}, scene);
+           leftHand.position.set(0, -0.3, 0); leftHand.isVisible = false; leftHand.parent = leftArmLower;
+           const rightArmUpper = BABYLON.MeshBuilder.CreateCylinder("rightArmUpper", {height: 0.6, diameter: 0.25}, scene);
+           rightArmUpper.position.set(0.4, 1.5, 0); rightArmUpper.isVisible = false; rightArmUpper.parent = humanContainer;
+           const rightArmLower = BABYLON.MeshBuilder.CreateCylinder("rightArmLower", {height: 0.6, diameter: 0.25}, scene);
+           rightArmLower.position.set(0, -0.6, 0); rightArmLower.isVisible = false; rightArmLower.parent = rightArmUpper;
+           const rightHand = BABYLON.MeshBuilder.CreateSphere("rightHand", {diameter: 0.3}, scene);
+           rightHand.position.set(0, -0.3, 0); rightHand.isVisible = false; rightHand.parent = rightArmLower;
+           const leftLegUpper = BABYLON.MeshBuilder.CreateCylinder("leftLegUpper", {height: 0.8, diameter: 0.3}, scene);
+           leftLegUpper.position.set(-0.2, 0.6, 0); leftLegUpper.isVisible = false; leftLegUpper.parent = humanContainer;
+           const leftLegLower = BABYLON.MeshBuilder.CreateCylinder("leftLegLower", {height: 0.8, diameter: 0.3}, scene);
+           leftLegLower.position.set(0, -0.8, 0); leftLegLower.isVisible = false; leftLegLower.parent = leftLegUpper;
+           const leftFoot = BABYLON.MeshBuilder.CreateBox("leftFoot", {height: 0.2, width: 0.3, depth: 0.5}, scene);
+           leftFoot.position.set(0, -0.4, 0.1); leftFoot.isVisible = false; leftFoot.parent = leftLegLower;
+           const rightLegUpper = BABYLON.MeshBuilder.CreateCylinder("rightLegUpper", {height: 0.8, diameter: 0.3}, scene);
+           rightLegUpper.position.set(0.2, 0.6, 0); rightLegUpper.isVisible = false; rightLegUpper.parent = humanContainer;
+           const rightLegLower = BABYLON.MeshBuilder.CreateCylinder("rightLegLower", {height: 0.8, diameter: 0.3}, scene);
+           rightLegLower.position.set(0, -0.8, 0); rightLegLower.isVisible = false; rightLegLower.parent = rightLegUpper;
+           const rightFoot = BABYLON.MeshBuilder.CreateBox("rightFoot", {height: 0.2, width: 0.3, depth: 0.5}, scene);
+           rightFoot.position.set(0, -0.4, 0.1); rightFoot.isVisible = false; rightFoot.parent = rightLegLower;
+
+           // Function to create particle system for a part
+           function createBodyParticles(emitter, minBox, maxBox, capacity = 500) {
+               const particleSystem = new BABYLON.ParticleSystem(emitter.name + "Particles", capacity, scene);
+               particleSystem.emitter = emitter;
+               particleSystem.particleTexture = new BABYLON.Texture("/static/flare.png", scene); // Local fallback
+               particleSystem.minEmitBox = minBox;
+               particleSystem.maxEmitBox = maxBox;
+               particleSystem.color1 = new BABYLON.Color4(1, 0.5, 0, 1.0);
+               particleSystem.color2 = new BABYLON.Color4(0.8, 0.8, 0.8, 1.0);
+               particleSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0.0);
+               particleSystem.minSize = 0.05;
+               particleSystem.maxSize = 0.15;
+               particleSystem.minLifeTime = 0.5;
+               particleSystem.maxLifeTime = 2.0;
+               particleSystem.emitRate = capacity / 2;
+               particleSystem.blendMode = BABYLON.ParticleSystem.BLENDMODE_ONEONE;
+               particleSystem.minEmitPower = 0;
+               particleSystem.maxEmitPower = 0.1;
+               particleSystem.updateSpeed = 0.02;
+               particleSystem.start();
+               return particleSystem;
+           }
+
+           // Create particles for each part
+           createBodyParticles(head, new BABYLON.Vector3(-0.3, -0.3, -0.3), new BABYLON.Vector3(0.3, 0.3, 0.3), 300);
+           createBodyParticles(torso, new BABYLON.Vector3(-0.35, -0.6, -0.35), new BABYLON.Vector3(0.35, 0.6, 0.35), 800);
+           createBodyParticles(leftArmUpper, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+           createBodyParticles(leftArmLower, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+           createBodyParticles(leftHand, new BABYLON.Vector3(-0.15, -0.15, -0.15), new BABYLON.Vector3(0.15, 0.15, 0.15), 100);
+           createBodyParticles(rightArmUpper, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+           createBodyParticles(rightArmLower, new BABYLON.Vector3(-0.125, -0.3, -0.125), new BABYLON.Vector3(0.125, 0.3, 0.125), 200);
+           createBodyParticles(rightHand, new BABYLON.Vector3(-0.15, -0.15, -0.15), new BABYLON.Vector3(0.15, 0.15, 0.15), 100);
+           createBodyParticles(leftLegUpper, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+           createBodyParticles(leftLegLower, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+           createBodyParticles(leftFoot, new BABYLON.Vector3(-0.15, -0.1, -0.25), new BABYLON.Vector3(0.15, 0.1, 0.25), 150);
+           createBodyParticles(rightLegUpper, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+           createBodyParticles(rightLegLower, new BABYLON.Vector3(-0.15, -0.4, -0.15), new BABYLON.Vector3(0.15, 0.4, 0.15), 300);
+           createBodyParticles(rightFoot, new BABYLON.Vector3(-0.15, -0.1, -0.25), new BABYLON.Vector3(0.15, 0.1, 0.25), 150);
+
+           // Trail particle system
+           const trailSystem = new BABYLON.ParticleSystem("trailParticles", 2000, scene);
+           trailSystem.emitter = humanContainer;
+           trailSystem.particleTexture = new BABYLON.Texture("/static/flare.png", scene);
+           trailSystem.minEmitBox = new BABYLON.Vector3(-0.5, 0, -0.5);
+           trailSystem.maxEmitBox = new BABYLON.Vector3(0.5, 2, 0.5);
+           trailSystem.color1 = new BABYLON.Color4(1, 0.5, 0, 0.8);
+           trailSystem.color2 = new BABYLON.Color4(0.7, 0.7, 0.7, 0.6);
+           trailSystem.colorDead = new BABYLON.Color4(0, 0, 0, 0.0);
+           trailSystem.minSize = 0.05;
+           trailSystem.maxSize = 0.2;
+           trailSystem.minLifeTime = 1;
+           trailSystem.maxLifeTime = 3;
+           trailSystem.emitRate = 200;
+           trailSystem.blendMode = BABYLON.ParticleSystem.BLENDMODE_ADD;
+           trailSystem.minEmitPower = 0.5;
+           trailSystem.maxEmitPower = 1;
+           trailSystem.start();
+
+           // 3rd person camera
+           const camera = new BABYLON.ArcRotateCamera("camera", Math.PI, Math.PI / 2.5, 5, humanContainer.position.add(new BABYLON.Vector3(0, 1.5, 0)), scene);
+           camera.attachControl(canvas, true);
+           camera.lowerRadiusLimit = 2;
+           camera.upperRadiusLimit = 20;
+           camera.wheelPrecision = 50;
+           camera.lowerBetaLimit = 0.1;
+           camera.upperBetaLimit = Math.PI - 0.1;
+           camera.lowerAlphaLimit = null;
+           camera.upperAlphaLimit = null;
+           camera.panningSensibility = 0;
+
+           // Movement variables
+           const moveSpeed = 0.2;
+           const runMultiplier = 2;
+           const jumpForce = 0.5;
+           let verticalVelocity = 0;
+           const gravity = -0.02;
+           let isJumping = false;
+           let animationTime = 0;
+           let currentState = "idle";
+
+           // Input map
+           const inputMap = {};
+           scene.actionManager = new BABYLON.ActionManager(scene);
+           scene.actionManager.registerAction(new BABYLON.ExecuteCodeAction(BABYLON.ActionManager.OnKeyDownTrigger, (evt) => {
+               inputMap[evt.sourceEvent.key.toLowerCase()] = true;
+           }));
+           scene.actionManager.registerAction(new BABYLON.ExecuteCodeAction(BABYLON.ActionManager.OnKeyUpTrigger, (evt) => {
+               inputMap[evt.sourceEvent.key.toLowerCase()] = false;
+           }));
+
+           // Handle position updates from parent
+           window.addEventListener('message', (event) => {
+               if (event.data.type === 'updatePosition') {
+                   humanContainer.position.set(event.data.x, event.data.y, event.data.z);
+               }
+           });
+
+           // Render loop
+           scene.onBeforeRenderObservable.add(() => {
+               camera.setTarget(humanContainer.position.add(new BABYLON.Vector3(0, 1.5, 0)));
+
+               animationTime += scene.getEngine().getDeltaTime() / 1000;
+
+               let speed = moveSpeed;
+               let isMoving = false;
+
+               if (inputMap["shift"]) {
+                   speed *= runMultiplier;
+               }
+
+               let forward = camera.getForwardRay().direction;
+               forward.y = 0;
+               forward = forward.normalize();
+               let right = BABYLON.Vector3.Cross(forward, BABYLON.Vector3.Up()).normalize();
+
+               let velocity = BABYLON.Vector3.Zero();
+
+               if (inputMap["w"]) {
+                   velocity = velocity.add(forward.scale(speed));
+                   isMoving = true;
+               }
+               if (inputMap["s"]) {
+                   velocity = velocity.add(forward.scale(-speed));
+                   isMoving = true;
+               }
+               if (inputMap["a"]) {
+                   velocity = velocity.add(right.scale(-speed));
+                   isMoving = true;
+               }
+               if (inputMap["d"]) {
+                   velocity = velocity.add(right.scale(speed));
+                   isMoving = true;
+               }
+
+               if (velocity.length() > 0) {
+                   velocity = velocity.normalize().scale(speed);
+                   humanContainer.position.addInPlace(velocity);
+                   humanContainer.rotation.y = Math.atan2(velocity.x, velocity.z);
+               }
+
+               if (inputMap[" "] && !isJumping) {
+                   verticalVelocity = jumpForce;
+                   isJumping = true;
+               }
+
+               if (isJumping) {
+                   humanContainer.position.y += verticalVelocity;
+                   verticalVelocity += gravity;
+                   if (humanContainer.position.y <= 1) {
+                       humanContainer.position.y = 1;
+                       isJumping = false;
+                       verticalVelocity = 0;
+                   }
+               }
+
+               // State
+               if (isJumping) {
+                   currentState = "jump";
+               } else if (isMoving) {
+                   currentState = inputMap["shift"] ? "run" : "walk";
+               } else {
+                   currentState = "idle";
+               }
+
+               // Update trail emit rate
+               if (currentState === "run") {
+                   trailSystem.emitRate = 1000;
+                   trailSystem.minEmitPower = 2;
+                   trailSystem.maxEmitPower = 4;
+               } else if (currentState === "walk") {
+                   trailSystem.emitRate = 200;
+                   trailSystem.minEmitPower = 0.5;
+                   trailSystem.maxEmitPower = 1;
+               } else {
+                   trailSystem.emitRate = 50;
+                   trailSystem.minEmitPower = 0.1;
+                   trailSystem.maxEmitPower = 0.5;
+               }
+
+               // Animation
+               let animSpeed = 1;
+               let armSwing = Math.PI / 4;
+               let legSwing = Math.PI / 4;
+               let elbowBend = Math.PI / 8;
+               let kneeBend = Math.PI / 8;
+
+               if (currentState === "run") {
+                   animSpeed = 2;
+                   armSwing = Math.PI / 3;
+                   legSwing = Math.PI / 3;
+                   elbowBend = Math.PI / 6;
+                   kneeBend = Math.PI / 6;
+               } else if (currentState === "jump") {
+                   armSwing = Math.PI / 4;
+                   legSwing = Math.PI / 4;
+                   elbowBend = Math.PI / 4;
+                   kneeBend = Math.PI / 4;
+               } else if (currentState === "idle") {
+                   armSwing = Math.PI / 16;
+                   legSwing = 0;
+                   elbowBend = 0;
+                   kneeBend = 0;
+               }
+
+               const phase = Math.sin(animationTime * Math.PI * 2 * animSpeed);
+               const oppositePhase = -phase;
+
+               leftArmUpper.rotation.x = phase * armSwing;
+               rightArmUpper.rotation.x = oppositePhase * armSwing;
+               leftArmLower.rotation.x = Math.max(0, phase) * elbowBend;
+               rightArmLower.rotation.x = Math.max(0, oppositePhase) * elbowBend;
+
+               leftLegUpper.rotation.x = oppositePhase * legSwing;
+               rightLegUpper.rotation.x = phase * legSwing;
+               leftLegLower.rotation.x = Math.max(0, oppositePhase) * kneeBend;
+               rightLegLower.rotation.x = Math.max(0, phase) * kneeBend;
+           });
+
+           // Run render loop
+           engine.runRenderLoop(() => {
+               scene.render();
+           });
+
+           // Handle resize
+           window.addEventListener('resize', () => {
+               engine.resize();
+           });
+       </script>
+   </body>
+   </html>
